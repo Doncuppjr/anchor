@@ -9,6 +9,7 @@
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/gatt.h>
+#include <zephyr/sys/byteorder.h>
 #include <hal/nrf_power.h>
 #include <hal/nrf_gpio.h>
 #include <zephyr/sys/poweroff.h>
@@ -119,6 +120,14 @@ static uint8_t dma_frame[30];
 static uint32_t generation;
 static atomic_t uart_enabled, uart_done, uart_abort, uart_error, uart_skipped;
 static atomic_t at_baud;
+static atomic_t diagnostic_tx, diagnostic_tx_ok, diagnostics_interval, diagnostics_phy;
+static atomic_t diagnostics_reading, diagnostics_available, diagnostics_unsupported;
+static struct k_spinlock diagnostics_lock;
+static uint8_t yacht_diagnostics[16];
+static struct bt_gatt_read_params diagnostics_read;
+static struct bt_uuid_128 diagnostics_uuid = BT_UUID_INIT_128(
+    BT_UUID_128_ENCODE(0x8642b24a, 0xbe7c, 0x4ec0, 0xabc6, 0x065c43920001));
+
 static uint8_t uart_start_retries;
 static bool update_authorized;
 static uint8_t update_selector=0x59;
@@ -146,9 +155,105 @@ static void wire_event(const struct device *dev,struct uart_event *evt,void *ctx
  }else if(evt->type==UART_RX_DISABLED){
   printk("UART RX_DISABLED\n");
   if(atomic_get(&uart_enabled)){memset(rx_buf_busy,0,sizeof(rx_buf_busy));rx_buf_busy[0]=true;int e=uart_rx_enable(dev,uart_rx_buf,sizeof(uart_rx_buf),10000);printk("UART RX_RESTART=%d\n",e);}
- }else if(evt->type==UART_TX_DONE){atomic_inc(&uart_done);k_sem_give(&tx_finished);}
- else if(evt->type==UART_TX_ABORTED){atomic_inc(&uart_abort);k_sem_give(&tx_finished);}
+ }else if(evt->type==UART_TX_DONE){
+  if(!atomic_get(&diagnostic_tx))atomic_inc(&uart_done);
+  else atomic_set(&diagnostic_tx_ok,1);
+  k_sem_give(&tx_finished);
+ }
+ else if(evt->type==UART_TX_ABORTED){
+  if(!atomic_get(&diagnostic_tx))atomic_inc(&uart_abort);
+  k_sem_give(&tx_finished);
+ }
 }
+/* Versioned, fixed-size records let existing TX15 parsers skip this type. */
+static size_t encode_diagnostics(uint8_t kind, uint8_t *out)
+{
+ uint8_t data[14] = {0x91, 1, kind};
+ uint32_t first, second;
+ k_spinlock_key_t key;
+
+ switch (kind) {
+ case 0:
+  first = TRAINER_BUILD_ID;
+  second = atomic_get(&diagnostics_interval);
+  data[11] = atomic_get(&diagnostics_phy);
+  break;
+ case 1:
+  first = atomic_get(&valid);
+  second = atomic_get(&uart_skipped);
+  break;
+ case 2:
+  first = atomic_get(&uart_error);
+  second = atomic_get(&uart_abort);
+  break;
+ case 3:
+  key = k_spin_lock(&diagnostics_lock);
+  first = sys_get_le32(yacht_diagnostics);
+  second = sys_get_le24(yacht_diagnostics + 4);
+  k_spin_unlock(&diagnostics_lock, key);
+  break;
+ case 4:
+  key = k_spin_lock(&diagnostics_lock);
+  first = sys_get_le24(yacht_diagnostics + 10);
+  second = sys_get_le24(yacht_diagnostics + 13);
+  k_spin_unlock(&diagnostics_lock, key);
+  break;
+ default:
+  key = k_spin_lock(&diagnostics_lock);
+  first = sys_get_le24(yacht_diagnostics + 7);
+  k_spin_unlock(&diagnostics_lock, key);
+  second = atomic_get(&invalid);
+  break;
+ }
+ sys_put_le32(first, data + 3);
+ sys_put_le32(second, data + 7);
+ for (size_t i = 0; i < sizeof(data) - 1; ++i)
+  data[13] ^= data[i];
+
+ size_t n = 0;
+ out[n++] = 0x7e;
+ for (size_t i = 0; i < sizeof(data); ++i) {
+  if (data[i] == 0x7e || data[i] == 0x7d) {
+   out[n++] = 0x7d;
+   out[n++] = data[i] ^ 0x20;
+  } else {
+   out[n++] = data[i];
+  }
+ }
+ out[n++] = 0x7e;
+ return n;
+}
+
+static void send_diagnostics_after_trainer(uint32_t consumed)
+{
+ static uint32_t next_ms;
+ static uint8_t kind;
+ uint32_t now = k_uptime_get_32();
+
+ if (!atomic_get(&diagnostics_available) || !atomic_get(&stream_ready) ||
+     (int32_t)(now - next_ms) < 0 || atomic_get(&at_baud) < 115200)
+  return;
+
+ /* A queued trainer frame always wins. Only send in the gap after TX. */
+ k_spinlock_key_t key = k_spin_lock(&sample_lock);
+ bool trainer_pending = generation != consumed;
+ k_spin_unlock(&sample_lock, key);
+ if (trainer_pending)
+  return;
+
+ size_t n = encode_diagnostics(kind, dma_frame);
+ k_sem_reset(&tx_finished);
+ atomic_set(&diagnostic_tx, 1);
+ atomic_clear(&diagnostic_tx_ok);
+ if (!uart_tx(wire_uart, dma_frame, n, SYS_FOREVER_US)) {
+  k_sem_take(&tx_finished, K_FOREVER);
+  if (atomic_get(&diagnostic_tx_ok))
+   kind = (kind + 1) % 6;
+ }
+ atomic_clear(&diagnostic_tx);
+ next_ms = now + 165;
+}
+
 static void wire_thread(void *a,void *b,void *c){
  uint32_t consumed=0;
  while(1){
@@ -164,7 +269,9 @@ static void wire_thread(void *a,void *b,void *c){
   k_mutex_lock(&uart_tx_mutex,K_FOREVER);if(!atomic_get(&stream_ready)){k_mutex_unlock(&uart_tx_mutex);continue;}k_sem_reset(&tx_finished);
   int e=uart_tx(wire_uart,dma_frame,n,SYS_FOREVER_US);
   if(e){atomic_inc(&uart_error);k_mutex_unlock(&uart_tx_mutex);continue;}
-  k_sem_take(&tx_finished,K_FOREVER);k_mutex_unlock(&uart_tx_mutex);
+  k_sem_take(&tx_finished,K_FOREVER);
+  send_diagnostics_after_trainer(consumed);
+  k_mutex_unlock(&uart_tx_mutex);
  }
 }
 K_THREAD_DEFINE(wire_tid,1024,wire_thread,NULL,NULL,NULL,5,0,0);
@@ -311,6 +418,42 @@ static void commands(void){
  else if(!strcmp(b,"VCC_HIGH")){int e=vcc_set(1);printk("VCC P0.13=HIGH (VCC ON) result=%d readback=%d\\n",e,vcc_level());}else if(!strcmp(b,"BT_START")){role_active=true;start_requested=true;}else if(!strcmp(b,"SLEEP?")){sleep_report();}else if(!strcmp(b,"PING")){int en=bt_enable_read();int vcc=vcc_level();printk("PONG ANCHOR GPREGRET=%02x GPREGRET2=%02x START=%02x/%02x MARK=%08x BT_EN_P0.02=%s(%d) VCC_EN_P0.13=%s(%d) RESET=%08x LED=%d\n",(unsigned)NRF_POWER->GPREGRET,(unsigned)NRF_POWER->GPREGRET2,(unsigned)startup_gp,(unsigned)startup_gp2,IS_ENABLED(CONFIG_BOARD_XIAO_BLE)?0U:(unsigned)(*((volatile uint32_t*)0x20007F78)),en>0?"HIGH":en==0?"LOW":"ERROR",en,vcc>0?"HIGH":vcc==0?"LOW":"ERROR",vcc,(unsigned)startup_reset,heartbeat_result);}n=0;}}
  else if(n<sizeof(b)-1)b[n++]=c;else n=0;
  }}
+static uint8_t receive_yacht_diagnostics(struct bt_conn *conn, uint8_t err,
+                                        struct bt_gatt_read_params *params,
+                                        const void *data, uint16_t len)
+{
+ ARG_UNUSED(params);
+ if (conn == peer) {
+  if (!err && data && len == sizeof(yacht_diagnostics)) {
+   k_spinlock_key_t key = k_spin_lock(&diagnostics_lock);
+   memcpy(yacht_diagnostics, data, len);
+   k_spin_unlock(&diagnostics_lock, key);
+   atomic_set(&diagnostics_available, 1);
+  } else {
+   atomic_clear(&diagnostics_available);
+   if (err == BT_ATT_ERR_ATTRIBUTE_NOT_FOUND || (!err && !data))
+    atomic_set(&diagnostics_unsupported, 1);
+  }
+ }
+ atomic_clear(&diagnostics_reading);
+ return BT_GATT_ITER_STOP;
+}
+
+static void poll_yacht_diagnostics(struct bt_conn *conn, void *context)
+{
+ ARG_UNUSED(context);
+ if (conn != peer || !atomic_get(&stream_ready) || atomic_get(&diagnostics_unsupported) ||
+     !atomic_cas(&diagnostics_reading, 0, 1))
+  return;
+
+ diagnostics_read = (struct bt_gatt_read_params) {
+  .func = receive_yacht_diagnostics, .handle_count = 0,
+  .by_uuid = { .start_handle = 1, .end_handle = 0xffff, .uuid = &diagnostics_uuid.uuid },
+ };
+ if (bt_gatt_read(conn, &diagnostics_read))
+  atomic_clear(&diagnostics_reading);
+}
+
 static uint8_t notify(struct bt_conn *c,struct bt_gatt_subscribe_params *p,const void *data,uint16_t len){
  if(!data)return BT_GATT_ITER_STOP;
  if(!atomic_get(&central_active))return BT_GATT_ITER_CONTINUE;
@@ -346,14 +489,32 @@ static void connected(struct bt_conn *c,uint8_t err){
  if(!atomic_get(&central_active)){bt_conn_disconnect(c,BT_HCI_ERR_REMOTE_USER_TERM_CONN);return;}
  mac_format(bt_conn_get_dst(c),peer_mac);
  printk("Connected BLE\n");
- struct bt_conn_info i;if(!bt_conn_get_info(c,&i))printk("interval_us=%u latency=%u\n",i.le.interval_us,i.le.latency);
+ struct bt_conn_info i;
+ atomic_clear(&diagnostics_available);
+ atomic_clear(&diagnostics_unsupported);
+ atomic_set(&diagnostics_phy, BT_GAP_LE_PHY_1M);
+ atomic_clear(&diagnostics_interval);
+ if(!bt_conn_get_info(c,&i)){
+  atomic_set(&diagnostics_interval, i.le.interval_us);
+  printk("interval_us=%u latency=%u\n",i.le.interval_us,i.le.latency);
+ }
  
  memset(&disc,0,sizeof(disc));memset(&sub,0,sizeof(sub));
  disc.uuid=NULL;disc.func=discover;disc.start_handle=1;disc.end_handle=0xffff;disc.type=BT_GATT_DISCOVER_PRIMARY;
  int e=bt_gatt_discover(c,&disc);if(e)bt_conn_disconnect(c,BT_HCI_ERR_REMOTE_USER_TERM_CONN);
 }
-static void disconnected(struct bt_conn *c,uint8_t reason){printk("Disconnected reason=%u\n",reason);k_spinlock_key_t key=k_spin_lock(&sample_lock);latest_len=0;memset(latest,0,sizeof(latest));k_spin_unlock(&sample_lock,key);if(peer){bt_conn_unref(peer);peer=NULL;}if(atomic_get(&stream_ready))atomic_set(&lost_pending,1);atomic_clear(&stream_ready);atomic_clear(&link_pending);atomic_clear(&link_state);if(atomic_get(&central_active))k_work_reschedule(&scan_work,K_SECONDS(1));}
-static void phy(struct bt_conn *c,struct bt_conn_le_phy_info *p){printk("PHY tx=%u rx=%u\n",p->tx_phy,p->rx_phy);}
+static void disconnected(struct bt_conn *c,uint8_t reason){atomic_clear(&diagnostics_available);printk("Disconnected reason=%u\n",reason);k_spinlock_key_t key=k_spin_lock(&sample_lock);latest_len=0;memset(latest,0,sizeof(latest));k_spin_unlock(&sample_lock,key);if(peer){bt_conn_unref(peer);peer=NULL;}if(atomic_get(&stream_ready))atomic_set(&lost_pending,1);atomic_clear(&stream_ready);atomic_clear(&link_pending);atomic_clear(&link_state);if(atomic_get(&central_active))k_work_reschedule(&scan_work,K_SECONDS(1));}
+static void phy(struct bt_conn *c,struct bt_conn_le_phy_info *p){
+ atomic_set(&diagnostics_phy, p->rx_phy);
+ printk("PHY tx=%u rx=%u\n",p->tx_phy,p->rx_phy);
+}
+static void diagnostics_params_updated(struct bt_conn *c,uint16_t interval,uint16_t latency,uint16_t timeout)
+{
+ ARG_UNUSED(c);
+ ARG_UNUSED(latency);
+ ARG_UNUSED(timeout);
+ atomic_set(&diagnostics_interval, (uint32_t)interval * 1250);
+}
 #if defined(CONFIG_BT_SHORTER_CONNECTION_INTERVALS)
 static void conn_rate_changed(struct bt_conn *conn, uint8_t status,
                               const struct bt_conn_le_conn_rate_changed *params)
@@ -363,12 +524,14 @@ static void conn_rate_changed(struct bt_conn *conn, uint8_t status,
   printk("SCI status=%u\n", status);
   return;
  }
+ atomic_set(&diagnostics_interval, params->interval_us);
  printk("SCI interval_us=%u latency=%u subrate=%u\n",
         params->interval_us, params->peripheral_latency, params->subrate_factor);
 }
 #endif
 BT_CONN_CB_DEFINE(callbacks)={
  .connected=connected,.disconnected=disconnected,.le_phy_updated=phy,
+ .le_param_updated=diagnostics_params_updated,
 #if defined(CONFIG_BT_SHORTER_CONNECTION_INTERVALS)
  .conn_rate_changed=conn_rate_changed,
 #endif
@@ -456,6 +619,11 @@ int main(void){
  if(bt_enable_level==1){sleep_state="countdown";sleep_at=k_uptime_get()+2500;atomic_set(&sleep_pending,1);}
  int uart_result=wire_start();
  int64_t next_uart_retry=k_uptime_get()+500;
- int64_t next=0;while(1){host_poll();if(!heartbeat_result)leds_tick();commands();if(atomic_get(&uart_enabled))uart_commands();if(!atomic_get(&uart_enabled)&&uart_start_retries<5&&k_uptime_get()>=next_uart_retry){uart_start_retries++;uart_result=wire_start();next_uart_retry=k_uptime_get()+500;printk("UART startup retry=%u result=%d\n",uart_start_retries,uart_result);}if(start_requested&&!started){start_requested=false;printk("BT starting\n");int e=start_bluetooth();printk("BT init=%d\n",e);if(!e){started=true;scan();}}if(k_uptime_get()>=next){printk("STATS packets=%ld bytes=%ld\n",(long)atomic_get(&packets),(long)atomic_get(&bytes));uint16_t ch[8];size_t len;k_spinlock_key_t key=k_spin_lock(&sample_lock);memcpy(ch,latest,sizeof(ch));len=latest_len;k_spin_unlock(&sample_lock,key);
+ int64_t next=0, diagnostics_poll_at=0;while(1){
+  if (k_uptime_get() >= diagnostics_poll_at) {
+   bt_conn_foreach(BT_CONN_TYPE_LE, poll_yacht_diagnostics, NULL);
+   diagnostics_poll_at = k_uptime_get() + 1000;
+  }
+  host_poll();if(!heartbeat_result)leds_tick();commands();if(atomic_get(&uart_enabled))uart_commands();if(!atomic_get(&uart_enabled)&&uart_start_retries<5&&k_uptime_get()>=next_uart_retry){uart_start_retries++;uart_result=wire_start();next_uart_retry=k_uptime_get()+500;printk("UART startup retry=%u result=%d\n",uart_start_retries,uart_result);}if(start_requested&&!started){start_requested=false;printk("BT starting\n");int e=start_bluetooth();printk("BT init=%d\n",e);if(!e){started=true;scan();}}if(k_uptime_get()>=next){printk("STATS packets=%ld bytes=%ld\n",(long)atomic_get(&packets),(long)atomic_get(&bytes));uint16_t ch[8];size_t len;k_spinlock_key_t key=k_spin_lock(&sample_lock);memcpy(ch,latest,sizeof(ch));len=latest_len;k_spin_unlock(&sample_lock,key);
  printk("FRAMES valid=%ld invalid=%ld boot=%ld len=%u channels=%u,%u,%u,%u,%u,%u,%u,%u\n",(long)atomic_get(&valid),(long)atomic_get(&invalid),(long)atomic_get(&boot),(unsigned)len,ch[0],ch[1],ch[2],ch[3],ch[4],ch[5],ch[6],ch[7]);printk("UART done=%ld abort=%ld error=%ld skipped=%ld\n",(long)atomic_get(&uart_done),(long)atomic_get(&uart_abort),(long)atomic_get(&uart_error),(long)atomic_get(&uart_skipped));next=k_uptime_get()+2000;}k_sleep(K_MSEC(10));}
 }
