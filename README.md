@@ -9,6 +9,7 @@ Sense boards. It has exercised Trainer, System OFF wake and reconnection,
 USB UART DFU at 460800 baud, Nordic Legacy Bluetooth DFU, and an 875 µs
 trainer connection interval with the native YACHT firmware.
 
+- [ANCHOR parts list and TX15 harness](BOM.md)
 - [ANCHOR wiring, build and updates](platforms/nordic-nrf52840/docs/XIAO-VALIDATION.md)
 - [YACHT native build and measurement tools](https://github.com/Doncuppjr/yacht/tree/main/nordic-sci)
 - [EdgeTX fork and complete TX15 reproduction guide](https://github.com/Doncuppjr/edgetx/blob/main/docs/demos/TX15-ANCHOR-YACHT-PIPELINE.md)
