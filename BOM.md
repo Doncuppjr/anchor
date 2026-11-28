@@ -24,6 +24,20 @@ and ground on your TX15 revision before inserting the crimp contacts. Use
 3.3 V UART logic and a common ground. Choose the intended power source before
 connecting the module.
 
+## Assembly photos
+
+<img src="docs/images/nordic-tx15/tx15-aux-uart4-installation.jpg" alt="Nordic ANCHOR installed inside the TX15 beside the AUX-UART4 connector" width="460">
+
+The harness plugs into the TX15 connector marked `AUX-UART4`.
+
+<img src="docs/images/nordic-tx15/xiao-nrf52840-wiring.jpg" alt="Underside of the XIAO nRF52840 with five soldered harness leads" width="460">
+
+The XIAO underside shows where the five harness leads attach.
+
+<img src="docs/images/nordic-tx15/gh-harness-connector.jpg" alt="Close-up of the five-position harness housing and crimped leads" width="460">
+
+The five-position GH-compatible housing with the leads installed. Use the signal table above to verify your harness.
+
 ## Firmware
 
 The original XIAO nRF52840 application target is `xiao_ble/nrf52840`.
