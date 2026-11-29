@@ -1,3 +1,4 @@
 # Agent instructions
 
-Read [AGENT.md](AGENT.md) before making code, build, hardware, or release changes.
+Follow [AGENT.md](AGENT.md) for this repository's Nordic SCI firmware,
+hardware validation, build and publishing instructions.
