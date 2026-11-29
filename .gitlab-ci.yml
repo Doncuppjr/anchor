@@ -25,6 +25,8 @@ firmware:
       - BOARD: xiao_ble/nrf52840/sense
         ARTIFACT: anchor-xiao-nrf52840-sense
   script:
+    - apt-get update -qq
+    - apt-get install -y --no-install-recommends make
     - NCS_DIR=$(mktemp -d)
     - west init -m https://github.com/nrfconnect/sdk-nrf --mr v3.3.0 "$NCS_DIR"
     - cd "$NCS_DIR"
