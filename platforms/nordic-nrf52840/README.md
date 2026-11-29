@@ -1,8 +1,6 @@
 # ANCHOR native Nordic nRF52840 application
 
-This is the native Zephyr/Nordic Connect SDK implementation of ANCHOR. It is
-separate from the ESP32-C5 Arduino implementation in `firmware/anchor/` and
-from the TinyGo YACHT head-tracker firmware in the `yacht` repository.
+ANCHOR uses Zephyr and nRF Connect SDK for its Bluetooth LE trainer bridge.
 
 The current reference target is the Seeed XIAO nRF52840 Sense. See [XIAO validation](docs/XIAO-VALIDATION.md) for the verified baseline.
 
@@ -35,8 +33,7 @@ The current reference target is the Seeed XIAO nRF52840 Sense. See [XIAO validat
 
 ## Important current limitations
 
-This is the latest integrated bench application, not yet a production-ready
-replacement for every ESP32 ANCHOR behavior. In the current source:
+The current firmware implements the following EdgeTX behaviors:
 
 - UARTE0 is initialized automatically at 57600 baud during application startup.
   AT+BAUD4 is acknowledged at 57600, then the application switches to 115200
@@ -55,7 +52,7 @@ replacement for every ESP32 ANCHOR behavior. In the current source:
 
 The [XIAO validation record](docs/XIAO-VALIDATION.md) covers the TX15 AT
 handshake, Trainer reception and reconnect, USB and Nordic Legacy BLE DFU,
-and the 875 µs SCI trainer link. Legacy BLE DFU and SCI are opt-in profiles.
+and the 875 µs SCI trainer link. Legacy BLE DFU is an opt-in profile.
 
 ## Build and test
 
@@ -65,10 +62,9 @@ Run the host-side
 trainer decoder test with `make test`. Build the UF2 image with `make build`
 from an initialized NCS 3.3.0 workspace and toolchain.
 
-## Shorter Connection Intervals bench profile
+## Shorter Connection Intervals
 
-Append `conf/sci-bench.conf` to the `EXTRA_CONF_FILE` list along with
-`conf/control.conf` and any DFU profile in use. The build initially connects
+The default make build includes `conf/control.conf` and `conf/sci-bench.conf`. When overriding `EXTRA_CONF_FILE`, include both along with any DFU profile in use. The build initially connects
 at 7.5 ms and accepts a peripheral-initiated SCI request if both controllers
 support it. Use the native NCS YACHT bench application for this test.
 The USB console reports the controller minimum at startup and prints the

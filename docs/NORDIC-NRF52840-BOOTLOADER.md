@@ -2,9 +2,9 @@
 
 This note records the November 2026 bench work evaluating an nRF52840-based
 ANCHOR implementation and the Adafruit nRF52 bootloader. It separates observed
-hardware behavior from the current custom bootloader configuration. The
-Nordic target is an experimental development path, not a supported ANCHOR
-release target.
+hardware behavior from the current custom bootloader configuration. The Pro Micro results below are historical. See the
+[XIAO validation guide](../platforms/nordic-nrf52840/docs/XIAO-VALIDATION.md)
+for the current ANCHOR hardware and bootloader.
 
 ## Executive summary
 

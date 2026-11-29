@@ -1,6 +1,4 @@
 build/
-dist/
-site/
 .DS_Store
 .vscode/
 __pycache__/
@@ -12,4 +10,3 @@ __pycache__/
 *.hex
 *.elf
 *.map
-firmware/SHA256SUMS
