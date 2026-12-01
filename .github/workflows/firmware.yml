@@ -48,6 +48,31 @@ jobs:
             build/ci/nordic-nrf52840/zephyr/zephyr.hex
           if-no-files-found: error
 
+  nice-nano:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    container: ghcr.io/nrfconnect/sdk-nrf-toolchain:v3.3.0
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Initialize nRF Connect SDK 3.3.0
+        run: |
+          west init -m https://github.com/nrfconnect/sdk-nrf --mr v3.3.0 "$RUNNER_TEMP/ncs"
+          cd "$RUNNER_TEMP/ncs"
+          west update --narrow -o=--depth=1
+      - name: Build nice!nano speaker firmware
+        run: |
+          cd "$RUNNER_TEMP/ncs"
+          west build --no-sysbuild -b promicro_nrf52840/nrf52840/uf2 \
+            -d "$GITHUB_WORKSPACE/build/nice-nano" "$GITHUB_WORKSPACE/platforms/nice-nano"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anchor-nice-nano-speaker
+          path: build/nice-nano/zephyr/zephyr.uf2
+          if-no-files-found: error
+
   host-tests:
     runs-on: ubuntu-24.04
     steps:

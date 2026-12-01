@@ -23,3 +23,8 @@
     pinctrl-1 = <&anchor_led_pwm_sleep>;
     pinctrl-names = "default", "sleep";
 };
+
+&uart0 {
+    /* Count RX bytes with TIMER3 so idle notifications leave EasyDMA running. */
+    timer = <&timer3>;
+};

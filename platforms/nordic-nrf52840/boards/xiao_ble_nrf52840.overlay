@@ -1,0 +1,4 @@
+&uart0 {
+    /* Count RX bytes with TIMER3 so idle notifications leave EasyDMA running. */
+    timer = <&timer3>;
+};
