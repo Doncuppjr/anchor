@@ -22,8 +22,13 @@ jobs:
         include:
           - board: xiao_ble/nrf52840
             artifact: anchor-xiao-nrf52840
+            output: build/ci/nordic-nrf52840/zephyr
           - board: xiao_ble/nrf52840/sense
             artifact: anchor-xiao-nrf52840-sense
+            output: build/ci/nordic-nrf52840/zephyr
+          - board: xiao_nrf54lm20a/nrf54lm20a/cpuapp
+            artifact: anchor-xiao-nrf54lm20a
+            output: build/ci/zephyr
     steps:
       - uses: actions/checkout@v4
       - name: Install GNU Make
@@ -36,16 +41,37 @@ jobs:
           cd "$RUNNER_TEMP/ncs"
           west update --narrow -o=--depth=1
           printf 'ZEPHYR_BASE=%s\n' "$PWD/zephyr" >> "$GITHUB_ENV"
+      - name: Check out Seeed LM20A board definitions
+        if: matrix.board == 'xiao_nrf54lm20a/nrf54lm20a/cpuapp'
+        uses: actions/checkout@v4
+        with:
+          repository: Seeed-Studio/platform-seeedboards
+          ref: b791542c0c85ba67ba434df11d0612fe92fe0a2d
+          path: seeed-board-definitions
       - name: Build SCI firmware
-        run: make build BOARD="${{ matrix.board }}" BUILD_DIR="$GITHUB_WORKSPACE/build/ci"
+        env:
+          BOARD: ${{ matrix.board }}
+        run: |
+          make build BOARD="$BOARD" BUILD_DIR="$GITHUB_WORKSPACE/build/ci" \
+            SEEED_BOARD_ROOT="$GITHUB_WORKSPACE/seeed-board-definitions/zephyr/nrf"
       - name: Verify SCI is enabled
-        run: grep -qx 'CONFIG_BT_SHORTER_CONNECTION_INTERVALS=y' build/ci/nordic-nrf52840/zephyr/.config
+        env:
+          OUTPUT: ${{ matrix.output }}
+        run: |
+          grep -qx 'CONFIG_BT_SHORTER_CONNECTION_INTERVALS=y' "$OUTPUT/.config"
+          test -s "$OUTPUT/zephyr.hex"
+          if [[ "$OUTPUT" == build/ci/zephyr ]]; then
+            grep -qx 'CONFIG_BOARD_XIAO_NRF54LM20A=y' "$OUTPUT/.config"
+            grep -qx 'CONFIG_BT_L2CAP_TX_MTU=247' "$OUTPUT/.config"
+          else
+            test -s "$OUTPUT/zephyr.uf2"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
           path: |
-            build/ci/nordic-nrf52840/zephyr/zephyr.uf2
-            build/ci/nordic-nrf52840/zephyr/zephyr.hex
+            ${{ matrix.output }}/zephyr*.uf2
+            ${{ matrix.output }}/zephyr.hex
           if-no-files-found: error
 
   nice-nano:

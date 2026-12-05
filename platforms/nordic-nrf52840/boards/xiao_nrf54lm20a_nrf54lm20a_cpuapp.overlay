@@ -1,0 +1,10 @@
+/ {
+    chosen {
+        /* V1.0 is programmed directly through its onboard CMSIS-DAP. */
+        /delete-property/ zephyr,code-partition;
+    };
+};
+
+&uart21 {
+    current-speed = <57600>;
+};

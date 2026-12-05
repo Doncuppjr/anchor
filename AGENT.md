@@ -3,8 +3,8 @@
 ANCHOR is the Bluetooth LE central and UART trainer bridge for EdgeTX.
 YACHT is the separate head tracker. Supported firmware targets Nordic
 hardware with Shorter Connection Intervals (SCI). The current targets are
-XIAO nRF52840 and XIAO nRF52840 Sense. The Sense is the TX15 bench reference.
-nRF54L15 and nRF54LM20A support is planned.
+XIAO nRF52840, XIAO nRF52840 Sense, and XIAO nRF54LM20A V1.0. The Sense is
+the TX15 bench reference. The LM20A is also bench-tested with the TX16S Mk3.
 
 ## Build and check
 
@@ -14,21 +14,23 @@ Run these commands from the repository root.
 ```sh
 make build BOARD=xiao_ble/nrf52840
 make build BOARD=xiao_ble/nrf52840/sense
+make build BOARD=xiao_nrf54lm20a/nrf54lm20a/cpuapp \
+  SEEED_BOARD_ROOT=/path/to/platform-seeedboards/zephyr/nrf
 make test
 python3 -m unittest discover -s platforms/nordic-nrf52840/tests -p 'test_*.py'
 ```
 
-The uploader tests use `bleak` and `adafruit-nrfutil`. Both firmware builds
+The uploader tests use `bleak` and `adafruit-nrfutil`. The nRF52840 builds
 include `conf/control.conf` and `conf/sci-bench.conf` by default. Include both
 if overriding `EXTRA_CONF_FILE`. Reserve `conf/ble-dfu-bench.conf` for the
 controlled Legacy BLE DFU bench configuration.
 
-[GitHub Actions](.github/workflows/firmware.yml) builds both boards and checks
+[GitHub Actions](.github/workflows/firmware.yml) builds all three targets and checks
 `CONFIG_BT_SHORTER_CONNECTION_INTERVALS=y` in the generated configuration.
 The Nordic CI container needs GNU Make. Use
 `west update --narrow -o=--depth=1` for a shallow SDK checkout so west fetches
 the manifest's pinned revisions directly. Keep the GitHub and GitLab build
-commands aligned. Publish UF2 and HEX through CI artifacts or release assets.
+commands aligned. Publish nRF52840 UF2 and HEX and the LM20A CMSIS-DAP HEX through CI artifacts or release assets.
 
 ## Hardware and updates
 
