@@ -13,6 +13,7 @@
 #include <zephyr/sys/ring_buffer.h>
 #include <hal/nrf_power.h>
 #include "speaker.h"
+#include <lc3.h>
 
 #define CUE_SINK_SERVICE BT_UUID_128_ENCODE(0x8642b24a, 0xbe7c, 0x4ec0, 0xabc6, 0x065c43920003)
 #define CUE_WRITE_UUID BT_UUID_128_ENCODE(0x8642b24a, 0xbe7c, 0x4ec0, 0xabc6, 0x065c43920002)
@@ -26,9 +27,14 @@ struct yacht_audio_trace { uint16_t seq; uint32_t rx, decoded, start; };
 static struct yacht_audio_trace audio_trace[32];
 static struct k_spinlock audio_trace_lock;
 
+enum { LC3_PACKET_BYTES = 125, LC3_CHANNEL_BYTES = 60, LC3_SAMPLES = 360 };
+static atomic_t lc3_received, lc3_decoded, lc3_gaps, lc3_errors;
+static atomic_t lc3_late, lc3_decode_max, lc3_stereo;
+static lc3_decoder_mem_48k_t lc3_memory[2];
+
 struct encoded_cue {
     uint8_t data[CUE_BYTES];
-    uint16_t sequence;
+    uint16_t sequence, length;
     uint32_t received;
     atomic_val_t connection;
 };
@@ -42,16 +48,18 @@ static ssize_t audio_write(struct bt_conn *conn, const struct bt_gatt_attr *attr
     ARG_UNUSED(attr);
     ARG_UNUSED(flags);
     const uint8_t *value = data;
-    if (offset || len != CUE_BYTES + 3 || value[2] != 0) {
+    if (offset || (len != CUE_BYTES + 3 && len != LC3_PACKET_BYTES + 3) || value[2] != 0) {
         atomic_inc(&audio_errors);
         return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
     }
     struct encoded_cue cue = {
         .sequence = sys_get_le16(value),
+        .length = len - 3,
         .received = now_us(),
         .connection = atomic_get(&connection_epoch),
     };
-    memcpy(cue.data, value + 3, sizeof(cue.data));
+    memcpy(cue.data, value + 3, cue.length);
+    if (cue.length == LC3_PACKET_BYTES) atomic_inc(&lc3_received);
     if (k_msgq_put(&decode_queue, &cue, K_NO_WAIT)) atomic_inc(&decode_drops);
     return len;
 }
@@ -61,18 +69,59 @@ static void decode_audio(void *a, void *b, void *c)
     ARG_UNUSED(a);
     ARG_UNUSED(b);
     ARG_UNUSED(c);
+    lc3_decoder_t decoder[2] = {0};
+    atomic_val_t decoder_epoch = -1;
+    uint16_t last_sequence = 0;
     for (;;) {
         struct encoded_cue cue;
         k_msgq_get(&decode_queue, &cue, K_FOREVER);
         const uint8_t *packet = cue.data;
         unsigned first = 0, second = 0;
-        for (unsigned i = 0; i < CUE_BYTES - 2; ++i) {
+        for (unsigned i = 0; i < cue.length - 2u; ++i) {
             first += packet[i];
             second += first;
         }
-        if (packet[0] != 2 || sys_get_le16(packet + 1) != cue.sequence || packet[5] > 88 ||
-            first % 255 != packet[CUE_BYTES - 2] || second % 255 != packet[CUE_BYTES - 1]) {
+        const bool is_lc3 = cue.length == LC3_PACKET_BYTES && packet[0] == 4;
+        const bool is_cue = cue.length == CUE_BYTES && packet[0] == 2 && packet[5] <= 88;
+        if ((!is_lc3 && !is_cue) || sys_get_le16(packet + 1) != cue.sequence ||
+            first % 255 != packet[cue.length - 2] || second % 255 != packet[cue.length - 1]) {
             atomic_inc(&audio_errors);
+            continue;
+        }
+        if (is_lc3) {
+            bool reset = decoder_epoch != cue.connection || !decoder[0];
+            if (!reset && (uint16_t)(cue.sequence - last_sequence) != 1) {
+                atomic_add(&lc3_gaps, (uint16_t)(cue.sequence - last_sequence - 1));
+                reset = true;
+            }
+            if (reset) {
+                for (unsigned ch = 0; ch < 2; ++ch)
+                    decoder[ch] = lc3_setup_decoder(7500, 48000, 0, &lc3_memory[ch]);
+                decoder_epoch = cue.connection;
+            }
+            last_sequence = cue.sequence;
+            int16_t pcm[LC3_SAMPLES * 2];
+            const uint32_t start = k_cycle_get_32();
+            int left = lc3_decode(decoder[0], packet + 3, LC3_CHANNEL_BYTES,
+                                  LC3_PCM_FORMAT_S16, pcm, 2);
+            int right = lc3_decode(decoder[1], packet + 3 + LC3_CHANNEL_BYTES,
+                                   LC3_CHANNEL_BYTES, LC3_PCM_FORMAT_S16, pcm + 1, 2);
+            const uint32_t decode_us = k_cyc_to_us_floor32(k_cycle_get_32() - start);
+            if (decode_us >= 7500) atomic_inc(&lc3_late);
+            if (decode_us > atomic_get(&lc3_decode_max)) atomic_set(&lc3_decode_max, decode_us);
+            if (left || right) {
+                atomic_inc(&lc3_errors);
+                continue;
+            }
+            if (cue.connection != atomic_get(&connection_epoch)) continue;
+            for (unsigned i = 0; i < LC3_SAMPLES; ++i) {
+                if (pcm[2 * i] != pcm[2 * i + 1]) {
+                    atomic_inc(&lc3_stereo);
+                    break;
+                }
+            }
+            atomic_inc(&lc3_decoded);
+            speaker_queue_stereo(pcm, cue.sequence);
             continue;
         }
 
@@ -97,7 +146,7 @@ static void decode_audio(void *a, void *b, void *c)
         speaker_queue(pcm, cue.sequence);
     }
 }
-K_THREAD_DEFINE(audio_decode_tid, 2048, decode_audio, NULL, NULL, NULL, 5, 0, 0);
+K_THREAD_DEFINE(audio_decode_tid, 16384, decode_audio, NULL, NULL, NULL, 5, 0, 0);
 
 void speaker_trace(uint16_t sequence, uint32_t started_us)
 {
@@ -229,7 +278,13 @@ BT_CONN_CB_DEFINE(cue_callbacks)={
 
 static void command(const char *cmd)
 {
-    if (!strcmp(cmd,"AUDIO?")) {
+    if (!strcmp(cmd,"LC3?")) {
+        printk("LC3SINK rx=%ld decoded=%ld gaps=%ld errors=%ld late=%ld max_us=%ld stereo=%ld\n",
+               (long)atomic_get(&lc3_received), (long)atomic_get(&lc3_decoded),
+               (long)atomic_get(&lc3_gaps), (long)atomic_get(&lc3_errors),
+               (long)atomic_get(&lc3_late), (long)atomic_get(&lc3_decode_max),
+               (long)atomic_get(&lc3_stereo));
+    } else if (!strcmp(cmd,"AUDIO?")) {
         printk("YAUDIO frames=%ld chunks=%ld errors=%ld peak=%ld decode_drop=%ld\n",
                 (long)atomic_get(&audio_frames),(long)atomic_get(&audio_chunks),
                 (long)atomic_get(&audio_errors),(long)atomic_get(&audio_peak),

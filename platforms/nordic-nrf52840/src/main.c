@@ -208,7 +208,7 @@ static void cue_report(const char *command)
  }
 }
 
-enum { BENCH_BAUD = 1000000, AUDIO_PACKET_BYTES = 168, AUDIO_CHUNK_BYTES = 168 };
+enum { BENCH_BAUD = 1000000, AUDIO_PACKET_BYTES = 168, LC3_PACKET_BYTES = 125 };
 static atomic_t audio_forward, audio_handle, audio_epoch, audio_discovery;
 static struct bt_conn *audio_peer;
 static atomic_t headphone_scan_until, headphone_targeted, headphone_found;
@@ -261,6 +261,7 @@ static struct bt_uuid_128 audio_uuid = BT_UUID_INIT_128(
 static struct bt_gatt_discover_params audio_discover;
 struct audio_frame {
  uint8_t bytes[AUDIO_PACKET_BYTES];
+ uint8_t size;
  uint32_t queued_ms;
  atomic_val_t epoch;
 };
@@ -410,12 +411,13 @@ static void audio_forward_thread(void *a, void *b, void *c)
    continue;
   }
 
-  uint8_t value[AUDIO_CHUNK_BYTES + 3];
+  uint8_t value[AUDIO_PACKET_BYTES + 3];
+  const uint16_t length = frame.size + 3;
   value[0] = frame.bytes[1];
   value[1] = frame.bytes[2];
   value[2] = 0;
-  memcpy(value + 3, frame.bytes, AUDIO_CHUNK_BYTES);
-  if (bt_gatt_get_mtu(conn) < sizeof(value) + 3) {
+  memcpy(value + 3, frame.bytes, frame.size);
+  if (bt_gatt_get_mtu(conn) < length + 3) {
    atomic_inc(&audio_send_failures);
    bt_conn_unref(conn);
    continue;
@@ -434,7 +436,7 @@ static void audio_forward_thread(void *a, void *b, void *c)
   }
 
   const uint32_t submitted = cue_clock_us();
-  int error = bt_gatt_write_without_response_cb(conn, handle, value, sizeof(value),
+  int error = bt_gatt_write_without_response_cb(conn, handle, value, length,
                                                false, audio_sent, (void *)token);
   if (error) {
    release_audio_writes(conn, token);
@@ -477,7 +479,7 @@ static void finish_audio_packet(const struct encoded_audio_frame *encoded)
 {
  struct audio_frame frame;
  uint8_t *packet = frame.bytes;
- if (encoded->size != AUDIO_PACKET_BYTES + 1 && encoded->size != 5 && encoded->size != 12) {
+ if (encoded->size != AUDIO_PACKET_BYTES + 1 && encoded->size != LC3_PACKET_BYTES + 1 && encoded->size != 5 && encoded->size != 12) {
   atomic_inc(encoded->size < AUDIO_PACKET_BYTES + 1 ? &audio_short : &audio_long);
   if (encoded->boundaries) atomic_inc(&short_boundaries);
   atomic_inc(&audio_errors);
@@ -499,8 +501,9 @@ static void finish_audio_packet(const struct encoded_audio_frame *encoded)
  const bool headphone_control = written >= 4 && packet[0] == 3 &&
   ((written == 4 && packet[1] >= 1 && packet[1] <= 3) ||
    (written == 11 && packet[1] == 4 && packet[2] <= BT_ADDR_LE_RANDOM));
- if (!headphone_control &&
-     (written != sizeof(frame.bytes) || packet[0] != 2 || packet[5] > 88)) goto invalid;
+ const bool lc3 = written == LC3_PACKET_BYTES && packet[0] == 4;
+ const bool adpcm = written == AUDIO_PACKET_BYTES && packet[0] == 2 && packet[5] <= 88;
+ if (!headphone_control && !lc3 && !adpcm) goto invalid;
  unsigned first = 0, second = 0;
  for (size_t i = 0; i < written - 2; ++i) {
   first += packet[i];
@@ -523,14 +526,15 @@ static void finish_audio_packet(const struct encoded_audio_frame *encoded)
  }
 
  uint16_t sequence = sys_get_le16(packet + 1);
- static uint16_t previous;
- static atomic_val_t previous_epoch;
- static bool have_sequence;
- if (have_sequence && previous_epoch == encoded->epoch)
-  atomic_add(&audio_gaps, (uint16_t)(sequence - previous - 1));
- have_sequence = true;
- previous_epoch = encoded->epoch;
- previous = sequence;
+ static uint16_t previous[2];
+ static atomic_val_t previous_epoch[2];
+ static bool have_sequence[2];
+ if (have_sequence[lc3] && previous_epoch[lc3] == encoded->epoch)
+  atomic_add(&audio_gaps, (uint16_t)(sequence - previous[lc3] - 1));
+ have_sequence[lc3] = true;
+ previous_epoch[lc3] = encoded->epoch;
+ previous[lc3] = sequence;
+ frame.size = written;
  atomic_inc(&audio_frames);
  k_spinlock_key_t key = k_spin_lock(&audio_trace_lock);
  audio_trace[sequence % 32] = (struct audio_trace){sequence, encoded->rx_us, cue_clock_us(), 0};

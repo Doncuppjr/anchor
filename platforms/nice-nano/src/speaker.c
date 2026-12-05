@@ -12,14 +12,14 @@
 
 enum {
     BCLK_PIN = 17, LRCLK_PIN = 20, DATA_PIN = 22,
-    FRAME_US = 31, /* 32 MHz / 31 / 32 = 1 MHz / 31 */
-    DMA_FRAMES = 160,
-    MAX_FRAMES = 323,
+    FRAME_US = 21, /* sample clock = 1 MHz / 21 */
+    DMA_FRAMES = 240,
+    MAX_FRAMES = 477,
     PREBUFFER_BLOCKS = 5,
     TAIL_WAIT_US = 48000,
 };
 struct pcm_block {
-    int16_t samples[MAX_FRAMES];
+    uint32_t samples[MAX_FRAMES];
     uint16_t frames, sequence;
     atomic_val_t epoch;
 };
@@ -64,12 +64,10 @@ void speaker_queue(const int16_t samples[CUE_SAMPLES], uint16_t sequence)
 {
     if (!speaker_is_ready()) return;
 
-    /* 10 ms is 322 + 18/31 frames at the actual I2S rate. Distribute the
-     * fractional frame by sequence so gaps and reconnects do not accumulate drift.
-     */
-    const unsigned phase = sequence * 18U % 31U;
+    /* 10 ms is 476 + 4/21 frames at the actual I2S clock. */
+    const unsigned phase = sequence * 4U % 21U;
     struct pcm_block block = {
-        .frames = 322 + (phase + 18 >= 31),
+        .frames = 476 + (phase + 4 >= 21),
         .sequence = sequence,
         .epoch = atomic_get(&epoch),
     };
@@ -79,7 +77,36 @@ void speaker_queue(const int16_t samples[CUE_SAMPLES], uint16_t sequence)
         unsigned fraction = mapped % (block.frames - 1);
         int32_t first = samples[at];
         int32_t second = samples[MIN(at + 1, CUE_SAMPLES - 1)];
-        block.samples[i] = first + (second - first) * (int32_t)fraction / (block.frames - 1);
+        uint32_t sample = (uint16_t)(first + (second - first) *
+                                      (int32_t)fraction / (block.frames - 1));
+        block.samples[i] = sample | (sample << 16);
+    }
+    atomic_set(&last_queued_us, clock_us());
+    if (k_msgq_put(&pcm_queue, &block, K_NO_WAIT)) atomic_inc(&dropped);
+}
+
+void speaker_queue_stereo(const int16_t *samples, uint16_t sequence)
+{
+    if (!speaker_is_ready()) return;
+    enum { inputFrames = 360 };
+    /* 7.5 ms is 357 + 1/7 frames at 47.619 kHz. */
+    struct pcm_block block = {
+        .frames = 357 + (sequence % 7U == 6U),
+        .sequence = sequence,
+        .epoch = atomic_get(&epoch),
+    };
+    const unsigned intervals = block.frames - 1;
+    for (unsigned i = 0; i < block.frames; ++i) {
+        const unsigned mapped = i * (inputFrames - 1);
+        const unsigned at = mapped / intervals;
+        const int32_t fraction = mapped % intervals;
+        uint16_t pair[2];
+        for (unsigned channel = 0; channel < 2; ++channel) {
+            const int32_t a = samples[at * 2 + channel];
+            const int32_t b = samples[MIN(at + 1, inputFrames - 1) * 2 + channel];
+            pair[channel] = a + (b - a) * fraction / (int32_t)intervals;
+        }
+        block.samples[i] = pair[0] | ((uint32_t)pair[1] << 16);
     }
     atomic_set(&last_queued_us, clock_us());
     if (k_msgq_put(&pcm_queue, &block, K_NO_WAIT)) atomic_inc(&dropped);
@@ -116,8 +143,7 @@ static void fill_dma(unsigned index, uint32_t now)
             marks[index].epoch = current_epoch;
             marks[index].valid = true;
         }
-        uint32_t sample = (uint16_t)playing.samples[position++];
-        dma[index][written++] = sample | (sample << 16);
+        dma[index][written++] = playing.samples[position++];
     }
     memset(&dma[index][written], 0, (DMA_FRAMES - written) * sizeof(dma[index][0]));
 }
@@ -157,7 +183,7 @@ int speaker_start(void)
         NRF_I2S_PIN_NOT_CONNECTED, DATA_PIN, NRF_I2S_PIN_NOT_CONNECTED);
     config.channels = NRF_I2S_CHANNELS_STEREO;
     config.irq_priority = DT_IRQ(I2S_NODE, priority);
-    config.prescalers.mck_setup = NRF_I2S_MCK_32MDIV31;
+    config.prescalers.mck_setup = NRF_I2S_MCK_32MDIV21;
     result = nrfx_i2s_init(&i2s, &config, dma_handler);
     if (result) return result;
     const nrfx_i2s_buffers_t buffers = {.p_tx_buffer = dma[0], .buffer_size = DMA_FRAMES};
