@@ -15,8 +15,10 @@ enum {
     FRAME_US = 21, /* sample clock = 1 MHz / 21 */
     DMA_FRAMES = 240,
     MAX_FRAMES = 477,
-    PREBUFFER_BLOCKS = 5,
-    TAIL_WAIT_US = 48000,
+    CUE_PREBUFFER_BLOCKS = 5,
+    STEREO_PREBUFFER_BLOCKS = 32,
+    CUE_TAIL_WAIT_US = 48000,
+    STEREO_TAIL_WAIT_US = 240000,
 };
 struct pcm_block {
     uint32_t samples[MAX_FRAMES];
@@ -24,7 +26,7 @@ struct pcm_block {
     atomic_val_t epoch;
 };
 
-K_MSGQ_DEFINE(pcm_queue, sizeof(struct pcm_block), 10, 4);
+K_MSGQ_DEFINE(pcm_queue, sizeof(struct pcm_block), 48, 4);
 static nrfx_i2s_t i2s = NRFX_I2S_INSTANCE(DT_REG_ADDR(I2S_NODE));
 static uint32_t dma[2][DMA_FRAMES];
 static struct {
@@ -36,7 +38,7 @@ static struct pcm_block playing;
 static unsigned position, dma_current;
 static bool primed;
 static atomic_t ready, enabled = ATOMIC_INIT(1), epoch, last_queued_us;
-static atomic_t played, dropped, rebuffers, errors;
+static atomic_t played, dropped, rebuffers, errors, stereo_buffering;
 
 static uint32_t clock_us(void)
 {
@@ -57,12 +59,15 @@ void speaker_enable(bool on)
 void speaker_reset(void)
 {
     atomic_inc(&epoch);
+    atomic_clear(&stereo_buffering);
     k_msgq_purge(&pcm_queue);
 }
 
 void speaker_queue(const int16_t samples[CUE_SAMPLES], uint16_t sequence)
 {
     if (!speaker_is_ready()) return;
+
+    atomic_clear(&stereo_buffering);
 
     /* 10 ms is 476 + 4/21 frames at the actual I2S clock. */
     const unsigned phase = sequence * 4U % 21U;
@@ -85,10 +90,10 @@ void speaker_queue(const int16_t samples[CUE_SAMPLES], uint16_t sequence)
     if (k_msgq_put(&pcm_queue, &block, K_NO_WAIT)) atomic_inc(&dropped);
 }
 
-void speaker_queue_stereo(const int16_t *samples, uint16_t sequence)
+void speaker_queue_stereo(const int16_t *samples, unsigned input_frames, uint16_t sequence)
 {
     if (!speaker_is_ready()) return;
-    enum { inputFrames = 360 };
+    atomic_set(&stereo_buffering, 1);
     /* 7.5 ms is 357 + 1/7 frames at 47.619 kHz. */
     struct pcm_block block = {
         .frames = 357 + (sequence % 7U == 6U),
@@ -97,13 +102,13 @@ void speaker_queue_stereo(const int16_t *samples, uint16_t sequence)
     };
     const unsigned intervals = block.frames - 1;
     for (unsigned i = 0; i < block.frames; ++i) {
-        const unsigned mapped = i * (inputFrames - 1);
+        const unsigned mapped = i * (input_frames - 1);
         const unsigned at = mapped / intervals;
         const int32_t fraction = mapped % intervals;
         uint16_t pair[2];
         for (unsigned channel = 0; channel < 2; ++channel) {
             const int32_t a = samples[at * 2 + channel];
-            const int32_t b = samples[MIN(at + 1, inputFrames - 1) * 2 + channel];
+            const int32_t b = samples[MIN(at + 1, input_frames - 1) * 2 + channel];
             pair[channel] = a + (b - a) * fraction / (int32_t)intervals;
         }
         block.samples[i] = pair[0] | ((uint32_t)pair[1] << 16);
@@ -123,8 +128,11 @@ static void fill_dma(unsigned index, uint32_t now)
     }
     if (!primed && atomic_get(&enabled)) {
         unsigned queued = k_msgq_num_used_get(&pcm_queue);
-        primed = queued >= PREBUFFER_BLOCKS ||
-                 (queued && now - (uint32_t)atomic_get(&last_queued_us) >= TAIL_WAIT_US);
+        const bool stereo = atomic_get(&stereo_buffering);
+        const unsigned prebuffer = stereo ? STEREO_PREBUFFER_BLOCKS : CUE_PREBUFFER_BLOCKS;
+        const uint32_t tail_wait = stereo ? STEREO_TAIL_WAIT_US : CUE_TAIL_WAIT_US;
+        primed = queued >= prebuffer ||
+                 (queued && now - (uint32_t)atomic_get(&last_queued_us) >= tail_wait);
     }
     while (primed && written < DMA_FRAMES) {
         if (position >= playing.frames) {

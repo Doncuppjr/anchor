@@ -32,8 +32,10 @@ static int start_bluetooth(void)
  uint16_t minimum_us;
  err = bt_conn_le_read_min_conn_interval(&minimum_us);
  if (!err) {
+  const uint16_t trainer_min_us = IS_ENABLED(CONFIG_BOARD_XIAO_NRF54LM20A) ?
+                                 MAX(minimum_us, 2500u) : minimum_us;
   const struct bt_conn_le_conn_rate_param params = {
-   .interval_min_125us = minimum_us / 125,
+   .interval_min_125us = trainer_min_us / 125,
    .interval_max_125us = 60,
    .subrate_min = 1,
    .subrate_max = 1,
@@ -42,7 +44,7 @@ static int start_bluetooth(void)
    .max_ce_len_125us = BT_HCI_LE_SCI_CE_LEN_MAX_125US,
   };
   err = bt_conn_le_conn_rate_set_defaults(&params);
-  printk("SCI controller_min_us=%u defaults=%d\n", minimum_us, err);
+  printk("SCI controller_min_us=%u trainer_min_us=%u defaults=%d\n", minimum_us, trainer_min_us, err);
  } else {
   printk("SCI read minimum=%d\n", err);
  }
@@ -246,12 +248,16 @@ static struct bt_conn *audio_destination(void)
  return atomic_get(&audio_ready) ? audio_peer : NULL;
 }
 static atomic_t audio_forwarded, audio_queue_drops, audio_send_failures;
-enum { AUDIO_MAX_IN_FLIGHT = 3, AUDIO_MAX_QUEUE_AGE_MS = 40 };
+static atomic_t audio_queue_full, audio_queue_expired, audio_queue_link_changed;
+enum {
+ AUDIO_CUE_IN_FLIGHT = 3, AUDIO_LC3_IN_FLIGHT = 4,
+ CUE_QUEUE_AGE_MS = 40, LC3_QUEUE_AGE_MS = 240
+};
 struct audio_write_slot {
  uintptr_t token;
  struct bt_conn *conn;
 };
-static struct audio_write_slot audio_writes[AUDIO_MAX_IN_FLIGHT];
+static struct audio_write_slot audio_writes[AUDIO_LC3_IN_FLIGHT];
 static struct k_spinlock audio_writes_lock;
 static atomic_t audio_completed, audio_high_water;
 static unsigned audio_writes_pending;
@@ -266,7 +272,25 @@ struct audio_frame {
  atomic_val_t epoch;
 };
 K_MSGQ_DEFINE(audio_frames_to_send, sizeof(struct audio_frame), 4, 4);
+K_MSGQ_DEFINE(lc3_frames_to_send, sizeof(struct audio_frame), 32, 4);
+static K_SEM_DEFINE(audio_frame_ready, 0, 1);
+
+static bool is_lc3_frame(const struct audio_frame *frame)
+{
+ return frame->bytes[0] == 4 || frame->bytes[0] == 5;
+}
+
+static uint32_t queue_age_limit(const struct audio_frame *frame)
+{
+ return is_lc3_frame(frame) ? LC3_QUEUE_AGE_MS : CUE_QUEUE_AGE_MS;
+}
 static K_SEM_DEFINE(audio_write_ready, 0, 1);
+
+static void count_audio_drop(atomic_t *cause)
+{
+ atomic_inc(cause);
+ atomic_inc(&audio_queue_drops);
+}
 
 static uint8_t audio_discovered(struct bt_conn *conn, const struct bt_gatt_attr *attr,
                                struct bt_gatt_discover_params *params)
@@ -345,14 +369,19 @@ static void find_audio_peer(struct bt_conn *conn, void *out)
 
 static uintptr_t reserve_audio_write(struct bt_conn *conn, const struct audio_frame *frame)
 {
+ const uint32_t age_limit = queue_age_limit(frame);
  while (true) {
   uint32_t age = k_uptime_get_32() - frame->queued_ms;
-  if (age >= AUDIO_MAX_QUEUE_AGE_MS || frame->epoch != atomic_get(&audio_epoch) ||
+  if (age >= age_limit || frame->epoch != atomic_get(&audio_epoch) ||
       !atomic_get(&audio_forward) || !atomic_get(&stream_ready) ||
       conn != audio_destination()) return 0;
 
   k_spinlock_key_t key = k_spin_lock(&audio_writes_lock);
-  unsigned limit = atomic_get(&external_audio) ? AUDIO_MAX_IN_FLIGHT : 1;
+  unsigned limit = 1;
+  if (atomic_get(&external_audio)) {
+   limit = is_lc3_frame(frame) && !k_msgq_num_used_get(&audio_frames_to_send) ?
+      AUDIO_LC3_IN_FLIGHT : AUDIO_CUE_IN_FLIGHT;
+  }
   if (audio_writes_pending < limit && frame->epoch == atomic_get(&audio_epoch)) {
    for (size_t i = 0; i < ARRAY_SIZE(audio_writes); ++i) {
     if (audio_writes[i].token) continue;
@@ -366,7 +395,7 @@ static uintptr_t reserve_audio_write(struct bt_conn *conn, const struct audio_fr
    }
   }
   k_spin_unlock(&audio_writes_lock, key);
-  k_sem_take(&audio_write_ready, K_MSEC(AUDIO_MAX_QUEUE_AGE_MS - age));
+  k_sem_take(&audio_write_ready, K_MSEC(MIN(age_limit - age, 8u)));
  }
 }
 
@@ -396,11 +425,18 @@ static void audio_forward_thread(void *a, void *b, void *c)
 {
  struct audio_frame frame;
  while (true) {
-  k_msgq_get(&audio_frames_to_send, &frame, K_FOREVER);
+  if (k_msgq_get(&audio_frames_to_send, &frame, K_NO_WAIT) &&
+      k_msgq_get(&lc3_frames_to_send, &frame, K_NO_WAIT)) {
+   k_sem_take(&audio_frame_ready, K_FOREVER);
+   continue;
+  }
   const uint16_t handle = atomic_get(&audio_handle);
-  if (!handle || frame.epoch != atomic_get(&audio_epoch) ||
-      k_uptime_get_32() - frame.queued_ms >= AUDIO_MAX_QUEUE_AGE_MS) {
-   atomic_inc(&audio_queue_drops);
+  if (!handle || frame.epoch != atomic_get(&audio_epoch)) {
+   count_audio_drop(&audio_queue_link_changed);
+   continue;
+  }
+  if (k_uptime_get_32() - frame.queued_ms >= queue_age_limit(&frame)) {
+   count_audio_drop(&audio_queue_expired);
    continue;
   }
 
@@ -424,13 +460,14 @@ static void audio_forward_thread(void *a, void *b, void *c)
   }
   uintptr_t token = reserve_audio_write(conn, &frame);
   if (!token) {
-   atomic_inc(&audio_queue_drops);
+   bool expired = k_uptime_get_32() - frame.queued_ms >= queue_age_limit(&frame);
+   count_audio_drop(expired ? &audio_queue_expired : &audio_queue_link_changed);
    bt_conn_unref(conn);
    continue;
   }
   if (frame.epoch != atomic_get(&audio_epoch) || !atomic_get(&audio_forward)) {
    release_audio_writes(conn, token);
-   atomic_inc(&audio_queue_drops);
+   count_audio_drop(&audio_queue_link_changed);
    bt_conn_unref(conn);
    continue;
   }
@@ -456,7 +493,7 @@ K_THREAD_DEFINE(audio_tid, 2048, audio_forward_thread, NULL, NULL, NULL, 8, 0, 0
 
 static void audio_report(void)
 {
- printk("AUDIOBLE enabled=%ld handle=%ld rx=%ld forwarded=%ld queue_drop=%ld send_fail=%ld external=%ld audio_interval=%ld audio_phy=%ld tx_octets=%ld tx_time_us=%ld rx_octets=%ld rx_time_us=%ld event_us=%u completed=%ld high_water=%ld\n",
+ printk("AUDIOBLE enabled=%ld handle=%ld rx=%ld forwarded=%ld queue_drop=%ld send_fail=%ld external=%ld audio_interval=%ld audio_phy=%ld tx_octets=%ld tx_time_us=%ld rx_octets=%ld rx_time_us=%ld event_us=%u completed=%ld high_water=%ld queue_full=%ld queue_expired=%ld queue_link=%ld\n",
         (long)atomic_get(&audio_forward), (long)atomic_get(&audio_handle),
         (long)atomic_get(&audio_frames), (long)atomic_get(&audio_forwarded),
         (long)atomic_get(&audio_queue_drops), (long)atomic_get(&audio_send_failures),
@@ -464,7 +501,9 @@ static void audio_report(void)
         (long)atomic_get(&audio_phy), (long)atomic_get(&audio_tx_octets),
         (long)atomic_get(&audio_tx_time), (long)atomic_get(&audio_rx_octets),
         (long)atomic_get(&audio_rx_time), audio_event_us,
-        (long)atomic_get(&audio_completed), (long)atomic_get(&audio_high_water));
+        (long)atomic_get(&audio_completed), (long)atomic_get(&audio_high_water),
+        (long)atomic_get(&audio_queue_full), (long)atomic_get(&audio_queue_expired),
+        (long)atomic_get(&audio_queue_link_changed));
 }
 struct encoded_audio_frame {
  uint8_t bytes[AUDIO_PACKET_BYTES + 1];
@@ -501,7 +540,7 @@ static void finish_audio_packet(const struct encoded_audio_frame *encoded)
  const bool headphone_control = written >= 4 && packet[0] == 3 &&
   ((written == 4 && packet[1] >= 1 && packet[1] <= 3) ||
    (written == 11 && packet[1] == 4 && packet[2] <= BT_ADDR_LE_RANDOM));
- const bool lc3 = written == LC3_PACKET_BYTES && packet[0] == 4;
+ const bool lc3 = written == LC3_PACKET_BYTES && (packet[0] == 4 || packet[0] == 5);
  const bool adpcm = written == AUDIO_PACKET_BYTES && packet[0] == 2 && packet[5] <= 88;
  if (!headphone_control && !lc3 && !adpcm) goto invalid;
  unsigned first = 0, second = 0;
@@ -542,8 +581,9 @@ static void finish_audio_packet(const struct encoded_audio_frame *encoded)
  if (atomic_get(&audio_forward) && atomic_get(&audio_handle) && atomic_get(&stream_ready)) {
   frame.queued_ms = k_uptime_get_32();
   frame.epoch = encoded->epoch;
-  if (k_msgq_put(&audio_frames_to_send, &frame, K_NO_WAIT))
-   atomic_inc(&audio_queue_drops);
+  struct k_msgq *queue = lc3 ? &lc3_frames_to_send : &audio_frames_to_send;
+  if (k_msgq_put(queue, &frame, K_NO_WAIT)) count_audio_drop(&audio_queue_full);
+  else k_sem_give(&audio_frame_ready);
  }
  return;
 invalid:
@@ -615,7 +655,12 @@ static struct bt_uuid_128 diagnostics_uuid = BT_UUID_INIT_128(
 static uint8_t uart_start_retries;
 static bool update_authorized;
 static uint8_t update_selector=0x59;
-static uint8_t uart_rx_buf[128], uart_rx_buf_pool[3][128];
+#if defined(CONFIG_BOARD_XIAO_NRF54LM20A)
+enum { WIRE_RX_BUF_BYTES = 1024, WIRE_RX_IDLE_US = 1500 };
+#else
+enum { WIRE_RX_BUF_BYTES = 128, WIRE_RX_IDLE_US = 10000 };
+#endif
+static uint8_t uart_rx_buf[WIRE_RX_BUF_BYTES], uart_rx_buf_pool[3][WIRE_RX_BUF_BYTES];
 static bool rx_buf_busy[4];
 K_MSGQ_DEFINE(at_q,sizeof(uint8_t),256,4);
 static struct k_sem at_ready;
@@ -627,7 +672,7 @@ K_MUTEX_DEFINE(uart_tx_mutex);
 static void wire_event(const struct device *dev,struct uart_event *evt,void *ctx){
  if(evt->type==UART_RX_BUF_REQUEST){
   int idx=-1;for(int i=0;i<4;i++)if(!rx_buf_busy[i]){idx=i;break;}
-  if(idx>=0){uint8_t *b=idx==0?uart_rx_buf:uart_rx_buf_pool[idx-1];rx_buf_busy[idx]=true;int e=uart_rx_buf_rsp(dev,b,128);if(e){rx_buf_busy[idx]=false;atomic_inc(&rx_rsp_fail);}if (e || atomic_get(&at_baud) != BENCH_BAUD) printk("UART RX_BUF_REQUEST idx=%d rsp=%d\n",idx,e);}
+  if(idx>=0){uint8_t *b=idx==0?uart_rx_buf:uart_rx_buf_pool[idx-1];rx_buf_busy[idx]=true;int e=uart_rx_buf_rsp(dev,b,WIRE_RX_BUF_BYTES);if(e){rx_buf_busy[idx]=false;atomic_inc(&rx_rsp_fail);}if (e || atomic_get(&at_baud) != BENCH_BAUD) printk("UART RX_BUF_REQUEST idx=%d rsp=%d\n",idx,e);}
   else {atomic_inc(&rx_rsp_fail);printk("UART RX_BUF_REQUEST NO FREE BUFFER\n");}
  }else if(evt->type==UART_RX_RDY){
   for(size_t i=0;i<evt->data.rx.len;i++){uint8_t c=evt->data.rx.buf[evt->data.rx.offset+i];if(!consume_audio_byte(c) && k_msgq_put(&at_q,&c,K_NO_WAIT))printk("AT RX queue full\n");}
@@ -642,12 +687,19 @@ static void wire_event(const struct device *dev,struct uart_event *evt,void *ctx
   if (atomic_get(&at_baud) == BENCH_BAUD) {
    atomic_inc(&rx_stops);
    atomic_or(&rx_stop_reason,evt->data.rx_stop.reason);
+  } else {
+   printk("UART RX_STOPPED reason=%u\n",evt->data.rx_stop.reason);
   }
-  printk("UART RX_STOPPED reason=%u\n",evt->data.rx_stop.reason);
  }else if(evt->type==UART_RX_DISABLED){
-  if (atomic_get(&at_baud) == BENCH_BAUD) atomic_inc(&rx_restarts);
-  printk("UART RX_DISABLED\n");
-  if(atomic_get(&uart_enabled)){memset(rx_buf_busy,0,sizeof(rx_buf_busy));rx_buf_busy[0]=true;int e=uart_rx_enable(dev,uart_rx_buf,sizeof(uart_rx_buf),10000);printk("UART RX_RESTART=%d\n",e);}
+  const bool streaming = atomic_get(&at_baud) == BENCH_BAUD;
+  if (streaming) atomic_inc(&rx_restarts);
+  else printk("UART RX_DISABLED\n");
+  if (atomic_get(&uart_enabled)) {
+   memset(rx_buf_busy, 0, sizeof(rx_buf_busy));
+   rx_buf_busy[0] = true;
+   int e = uart_rx_enable(dev, uart_rx_buf, sizeof(uart_rx_buf), WIRE_RX_IDLE_US);
+   if (e || !streaming) printk("UART RX_RESTART=%d\n", e);
+  }
  }else if(evt->type==UART_TX_DONE){
   if(!atomic_get(&diagnostic_tx))atomic_inc(&uart_done);
   else atomic_set(&diagnostic_tx_ok,1);
@@ -867,7 +919,7 @@ static int wire_start(void){
  if(!e){
   memset(rx_buf_busy,0,sizeof(rx_buf_busy));
   rx_buf_busy[0]=true;
-  e=uart_rx_enable(wire_uart,uart_rx_buf,sizeof(uart_rx_buf),10000);
+  e=uart_rx_enable(wire_uart,uart_rx_buf,sizeof(uart_rx_buf),WIRE_RX_IDLE_US);
  }
  if(!e){
   atomic_set(&at_baud,57600);

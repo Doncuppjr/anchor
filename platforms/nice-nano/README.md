@@ -18,6 +18,11 @@ common ground. The blue status LED pulses while advertising, pulses
 faster during audio setup, and stays on when the receiver is ready.
 The orange LED indicates charging.
 
+The Mk3 stereo transport benchmark uses 32 kHz LC3 at 128 kbps with
+7.5 ms audio frames. The receiver buffers 240 ms of stereo. Radio cues
+use the existing ADPCM path and shorter playback buffer. The matching
+LM20A Anchor build negotiates a 2.5 ms SCI minimum with Yacht.
+
 From an initialized nRF Connect SDK 3.3.0 workspace, build the firmware
 with `west build --no-sysbuild -b promicro_nrf52840/nrf52840/uf2
 /path/to/anchor/platforms/nice-nano`. The output is `zephyr/zephyr.uf2`

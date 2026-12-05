@@ -72,6 +72,7 @@ static void decode_audio(void *a, void *b, void *c)
     lc3_decoder_t decoder[2] = {0};
     atomic_val_t decoder_epoch = -1;
     uint16_t last_sequence = 0;
+    unsigned decoder_rate = 0;
     for (;;) {
         struct encoded_cue cue;
         k_msgq_get(&decode_queue, &cue, K_FOREVER);
@@ -81,7 +82,7 @@ static void decode_audio(void *a, void *b, void *c)
             first += packet[i];
             second += first;
         }
-        const bool is_lc3 = cue.length == LC3_PACKET_BYTES && packet[0] == 4;
+        const bool is_lc3 = cue.length == LC3_PACKET_BYTES && (packet[0] == 4 || packet[0] == 5);
         const bool is_cue = cue.length == CUE_BYTES && packet[0] == 2 && packet[5] <= 88;
         if ((!is_lc3 && !is_cue) || sys_get_le16(packet + 1) != cue.sequence ||
             first % 255 != packet[cue.length - 2] || second % 255 != packet[cue.length - 1]) {
@@ -89,15 +90,18 @@ static void decode_audio(void *a, void *b, void *c)
             continue;
         }
         if (is_lc3) {
-            bool reset = decoder_epoch != cue.connection || !decoder[0];
+            const unsigned rate = packet[0] == 5 ? 32000 : 48000;
+            const unsigned samples = rate * 3 / 400;
+            bool reset = decoder_epoch != cue.connection || !decoder[0] || rate != decoder_rate;
             if (!reset && (uint16_t)(cue.sequence - last_sequence) != 1) {
                 atomic_add(&lc3_gaps, (uint16_t)(cue.sequence - last_sequence - 1));
                 reset = true;
             }
             if (reset) {
                 for (unsigned ch = 0; ch < 2; ++ch)
-                    decoder[ch] = lc3_setup_decoder(7500, 48000, 0, &lc3_memory[ch]);
+                    decoder[ch] = lc3_setup_decoder(7500, rate, 0, &lc3_memory[ch]);
                 decoder_epoch = cue.connection;
+                decoder_rate = rate;
             }
             last_sequence = cue.sequence;
             int16_t pcm[LC3_SAMPLES * 2];
@@ -114,14 +118,14 @@ static void decode_audio(void *a, void *b, void *c)
                 continue;
             }
             if (cue.connection != atomic_get(&connection_epoch)) continue;
-            for (unsigned i = 0; i < LC3_SAMPLES; ++i) {
+            for (unsigned i = 0; i < samples; ++i) {
                 if (pcm[2 * i] != pcm[2 * i + 1]) {
                     atomic_inc(&lc3_stereo);
                     break;
                 }
             }
             atomic_inc(&lc3_decoded);
-            speaker_queue_stereo(pcm, cue.sequence);
+            speaker_queue_stereo(pcm, samples, cue.sequence);
             continue;
         }
 

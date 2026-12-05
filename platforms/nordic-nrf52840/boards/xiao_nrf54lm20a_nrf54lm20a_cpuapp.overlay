@@ -5,6 +5,12 @@
     };
 };
 
+&timer21 {
+    status = "okay";
+};
+
 &uart21 {
+    /* Count bytes in hardware when a receive timeout races the next byte. */
+    timer = <&timer21>;
     current-speed = <57600>;
 };
