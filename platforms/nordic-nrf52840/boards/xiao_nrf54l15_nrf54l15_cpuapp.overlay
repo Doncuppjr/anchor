@@ -1,0 +1,19 @@
+/ {
+    chosen {
+        /* Program the application directly through the onboard CMSIS-DAP. */
+        /delete-property/ zephyr,code-partition;
+    };
+};
+
+&uart21 {
+    status = "disabled";
+};
+
+&uart00 {
+    status = "okay";
+    /* UARTE00 can reuse the same dedicated D6/D7 pins as UARTE21. */
+    pinctrl-0 = <&uart21_default>;
+    pinctrl-1 = <&uart21_sleep>;
+    pinctrl-names = "default", "sleep";
+    current-speed = <57600>;
+};

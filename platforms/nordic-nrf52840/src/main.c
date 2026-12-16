@@ -21,6 +21,8 @@
 #include <string.h>
 #include <errno.h>
 #include "trainer.h"
+
+#define ANCHOR_NRF54 (IS_ENABLED(CONFIG_BOARD_XIAO_NRF54L15) || IS_ENABLED(CONFIG_BOARD_XIAO_NRF54LM20A))
 static int start_bluetooth(void)
 {
  int err = bt_enable(NULL);
@@ -32,7 +34,7 @@ static int start_bluetooth(void)
  uint16_t minimum_us;
  err = bt_conn_le_read_min_conn_interval(&minimum_us);
  if (!err) {
-  const uint16_t trainer_min_us = IS_ENABLED(CONFIG_BOARD_XIAO_NRF54LM20A) ?
+  const uint16_t trainer_min_us = ANCHOR_NRF54 ?
                                  MAX(minimum_us, 2500u) : minimum_us;
   const struct bt_conn_le_conn_rate_param params = {
    .interval_min_125us = trainer_min_us / 125,
@@ -53,7 +55,11 @@ static int start_bluetooth(void)
  return 0;
 }
 
-#if defined(CONFIG_BOARD_XIAO_NRF54LM20A)
+#if defined(CONFIG_BOARD_XIAO_NRF54L15)
+#define ANCHOR_ENABLE_PORT DT_NODELABEL(gpio1)
+#define ANCHOR_ENABLE_PIN 4  /* XIAO D0 */
+#define ANCHOR_UART_NODE DT_NODELABEL(uart00)
+#elif ANCHOR_NRF54
 #define ANCHOR_ENABLE_PORT DT_NODELABEL(gpio1)
 #define ANCHOR_ENABLE_PIN 0  /* XIAO D0 */
 #define ANCHOR_UART_NODE DT_NODELABEL(uart21)
@@ -67,12 +73,12 @@ SYS_INIT(capture_boot_regs, PRE_KERNEL_1, 0);
 #endif
 static const struct device *console=DEVICE_DT_GET(DT_CHOSEN(zephyr_console));
 static const struct device *enable_gpio=DEVICE_DT_GET(ANCHOR_ENABLE_PORT);
-#if !defined(CONFIG_BOARD_XIAO_BLE) && !defined(CONFIG_BOARD_XIAO_NRF54LM20A)
+#if !defined(CONFIG_BOARD_XIAO_BLE) && !ANCHOR_NRF54
 static const struct device *gpio0=DEVICE_DT_GET(DT_NODELABEL(gpio0));
 #endif
 static int bt_enable_level=-1;
 static int heartbeat_result=-1;
-#if defined(CONFIG_BOARD_XIAO_BLE) || defined(CONFIG_BOARD_XIAO_NRF54LM20A)
+#if defined(CONFIG_BOARD_XIAO_BLE) || ANCHOR_NRF54
 static int vcc_enable_init(void){return 0;}
 #if defined(CONFIG_BOARD_XIAO_BLE)
 static int vcc_set(int level){ARG_UNUSED(level);return -ENOTSUP;}
@@ -110,18 +116,26 @@ static void leds_tick(void){
  if(atomic_get(&update_led))red=breathe(now,100,0x4f);
  else if(atomic_get(&sleep_pending)||atomic_get(&error_led))red=breathe(now,300,0x4f);
  else if(atomic_get(&wake_pulse))red=0x4f;
-#if defined(CONFIG_BOARD_XIAO_NRF54LM20A)
+#if ANCHOR_NRF54
  led_pwm_set(0,red);led_pwm_set(1,blue);led_pwm_set(2,green);
 #else
  led_pwm_set(0,red);led_pwm_set(1,green);led_pwm_set(2,blue);
 #endif
 }
-#if defined(CONFIG_BOARD_XIAO_BLE) || defined(CONFIG_BOARD_XIAO_NRF54LM20A)
+#if defined(CONFIG_BOARD_XIAO_BLE) || ANCHOR_NRF54
 static void leds_off(void){for(unsigned i=0;i<3;i++)led_pwm_set(i,0);}
 #endif
 #else
 static int led_init(void){if(!gpio_is_ready_dt(&status_led))return -ENODEV;return gpio_pin_configure_dt(&status_led,GPIO_OUTPUT_INACTIVE);}
-static void leds_tick(void){gpio_pin_set_dt(&status_led,(k_uptime_get_32()/500)%2);}
+static void leds_tick(void){
+ int state=atomic_get(&link_state);
+ bool attention=atomic_get(&update_led) || atomic_get(&error_led);
+ unsigned half_period=attention ? 100 : 500;
+ gpio_pin_set_dt(&status_led,(!attention && state==2) || (k_uptime_get_32()/half_period)%2);
+}
+#if ANCHOR_NRF54
+static void leds_off(void){gpio_pin_set_dt(&status_led,0);}
+#endif
 #endif
 static int board_power_init(void){
  int e=vcc_enable_init();if(e)return e;
@@ -129,7 +143,7 @@ static int board_power_init(void){
  return e;
 }
 SYS_INIT(board_power_init,POST_KERNEL,90);
-#if !defined(CONFIG_BOARD_XIAO_NRF54LM20A)
+#if !ANCHOR_NRF54
 #define printk(...) do {uint32_t dtr=0;if(device_is_ready(console)&&!uart_line_ctrl_get(console,UART_LINE_CTRL_DTR,&dtr)&&dtr)printk(__VA_ARGS__);} while(0)
 #endif
 static int bt_enable_init(void){if(!device_is_ready(enable_gpio))return -ENODEV;return gpio_pin_configure(enable_gpio,ANCHOR_ENABLE_PIN,GPIO_INPUT | GPIO_PULL_UP);}
@@ -655,7 +669,7 @@ static struct bt_uuid_128 diagnostics_uuid = BT_UUID_INIT_128(
 static uint8_t uart_start_retries;
 static bool update_authorized;
 static uint8_t update_selector=0x59;
-#if defined(CONFIG_BOARD_XIAO_NRF54LM20A)
+#if ANCHOR_NRF54
 enum { WIRE_RX_BUF_BYTES = 1024, WIRE_RX_IDLE_US = 1500 };
 #else
 enum { WIRE_RX_BUF_BYTES = 128, WIRE_RX_IDLE_US = 10000 };
@@ -936,11 +950,11 @@ static atomic_t central_active, link_pending, lost_pending, discovery_requested;
 static char peer_mac[13], selected_mac[13], found_mac[13];
 static int64_t scan_after, discovery_until, sleep_at, wake_until;
 static unsigned en_transitions;
-#if defined(CONFIG_BOARD_XIAO_NRF54LM20A)
+#if ANCHOR_NRF54
 static bool host_enable_seen;
 static uint32_t reset_cause;
 #endif
-#if !defined(CONFIG_BOARD_XIAO_NRF54LM20A)
+#if !ANCHOR_NRF54
 static unsigned sleep_attempts;
 static int bt_disable_result=-ENODATA;
 #endif
@@ -1006,11 +1020,11 @@ static void at_command(const char *s){
   k_mutex_unlock(&uart_tx_mutex);
   printk("UART baud request=%u result=%d active=%ld\n",baud,e,(long)atomic_get(&at_baud));
  }else if(!strncmp(s,"AT+NAME",7)){char line[64];snprintf(line,sizeof(line),"OK+Name:%.55s",s+7);uart_reply(line);}
- else if(!strncmp(s,"AT+TXPW",7)){char line[32];snprintf(line,sizeof(line),"OK+Txpw:%.23s",s+7);uart_reply(line);uart_reply(IS_ENABLED(CONFIG_BOARD_XIAO_NRF54LM20A) ? "OK+CAPS:1" :
+ else if(!strncmp(s,"AT+TXPW",7)){char line[32];snprintf(line,sizeof(line),"OK+Txpw:%.23s",s+7);uart_reply(line);uart_reply(ANCHOR_NRF54 ? "OK+CAPS:1" :
    IS_ENABLED(CONFIG_ANCHOR_LEGACY_BLE_DFU) ?
   "OK+CAPS:1,UPDATE_UART,UPDATE_UART460800,UPDATE_NRF_BLE" :
   "OK+CAPS:1,UPDATE_UART,UPDATE_UART460800");at_identity("Central:");}
-#if !defined(CONFIG_BOARD_XIAO_NRF54LM20A)
+#if !ANCHOR_NRF54
  else if(!strcmp(s,"AT+UPDATE=UART")||!strcmp(s,"AT+UPDATE=UART,460800")){
   if(role_active){uart_reply("ERROR");return;}
   update_selector=!strcmp(s,"AT+UPDATE=UART,460800")?0x5A:0x59;
@@ -1126,7 +1140,7 @@ static void run_headphone_commands(void)
  }
 }
 
-#if defined(CONFIG_BOARD_XIAO_NRF54LM20A)
+#if ANCHOR_NRF54
 static void commands(void)
 {
  static char line[40];
@@ -1141,7 +1155,7 @@ static void commands(void)
   line[len] = '\0';
   len = 0;
   if (!strcmp(line, "PING")) {
-   printk("PONG ANCHOR nRF54LM20A EN_D0=%d UART=%d baud=%ld wake=%u\n",
+   printk("PONG ANCHOR " CONFIG_SOC " EN_D0=%d UART=%d baud=%ld wake=%u\n",
           bt_enable_read(), atomic_get(&uart_enabled) != 0,
           (long)atomic_get(&at_baud), !!(reset_cause & RESET_LOW_POWER_WAKE));
   } else if (!strcmp(line, "ACLK") || !strcmp(line, "ATRACE") ||
@@ -1539,7 +1553,7 @@ static void scan(void){
  if (peer && e == -EALREADY) return;
  printk("Scan result=%d\n",e);
 }
-#if defined(CONFIG_BOARD_XIAO_NRF54LM20A)
+#if ANCHOR_NRF54
 static void sleep_until_host_enabled(void)
 {
  if (started) {
@@ -1578,7 +1592,7 @@ static void host_poll(void){
  if(en>=0&&en!=bt_enable_level){
   bt_enable_level=en;
   en_transitions++;
-#if defined(CONFIG_BOARD_XIAO_NRF54LM20A)
+#if ANCHOR_NRF54
   if(!en)host_enable_seen=true;
   printk("BT_EN D0=%s (%d)\n",en?"HIGH":"LOW",en);
 #else
@@ -1625,7 +1639,7 @@ static void host_poll(void){
    sys_poweroff();
   }
  }
-#elif defined(CONFIG_BOARD_XIAO_NRF54LM20A)
+#elif ANCHOR_NRF54
  if(host_enable_seen&&sleep_at&&k_uptime_get()>=sleep_at&&en==1&&!peer){
   sleep_until_host_enabled();
  }
@@ -1640,9 +1654,9 @@ int main(void){
  bt_id_create(&anchor_identity,NULL);
  uart_irq_callback_user_data_set(console,serial_irq,NULL);uart_irq_rx_enable(console);k_sem_init(&at_ready,0,1);
  printk("ANCHOR USB READY\n");
-#if defined(CONFIG_BOARD_XIAO_NRF54LM20A)
+#if ANCHOR_NRF54
  hwinfo_get_reset_cause(&reset_cause);
- printk("BUILD: ANCHOR_XIAO_NRF54LM20A wake=%u\n",!!(reset_cause & RESET_LOW_POWER_WAKE));
+ printk("BUILD: ANCHOR_XIAO_" CONFIG_SOC " wake=%u\n",!!(reset_cause & RESET_LOW_POWER_WAKE));
  int en_init=bt_enable_init();
  if(!en_init) bt_enable_level=bt_enable_read();
  host_enable_seen=bt_enable_level==0;

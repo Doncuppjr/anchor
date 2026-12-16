@@ -7,6 +7,10 @@ ifeq ($(BOARD),xiao_nrf54lm20a/nrf54lm20a/cpuapp)
 EXTRA_CONF_FILE ?= $(CURDIR)/conf/sci-bench.conf;$(CURDIR)/conf/xiao-nrf54lm20a.conf
 BUILD_MODE := --no-sysbuild
 BOARD_EXTRA_ARGS := -DBOARD_ROOT="$(SEEED_BOARD_ROOT)" -DDTC_OVERLAY_FILE=$(CURDIR)/boards/xiao_nrf54lm20a_nrf54lm20a_cpuapp.overlay
+else ifeq ($(BOARD),xiao_nrf54l15/nrf54l15/cpuapp)
+EXTRA_CONF_FILE ?= $(CURDIR)/conf/sci-bench.conf;$(CURDIR)/conf/xiao-nrf54l15.conf
+BUILD_MODE := --no-sysbuild
+BOARD_EXTRA_ARGS := -DDTC_OVERLAY_FILE=$(CURDIR)/boards/xiao_nrf54l15_nrf54l15_cpuapp.overlay
 else
 EXTRA_CONF_FILE ?= $(CURDIR)/conf/control.conf;$(CURDIR)/conf/sci-bench.conf
 endif
@@ -19,7 +23,7 @@ endif
 .PHONY: build dfu-package test clean
 
 build:
-	$(if $(BUILD_MODE),$(if $(wildcard $(SEEED_BOARD_ROOT)/boards/seeed/xiao_nrf54lm20a/board.yml),,$(error Set SEEED_BOARD_ROOT to platform-seeedboards/zephyr/nrf)))
+	$(if $(filter xiao_nrf54lm20a/nrf54lm20a/cpuapp,$(BOARD)),$(if $(wildcard $(SEEED_BOARD_ROOT)/boards/seeed/xiao_nrf54lm20a/board.yml),,$(error Set SEEED_BOARD_ROOT to platform-seeedboards/zephyr/nrf)))
 	west build $(BUILD_MODE) -p always -b $(BOARD) $(CURDIR) -d $(BUILD_DIR) -- -DEXTRA_CONF_FILE="$(EXTRA_CONF_FILE)" $(BOARD_EXTRA_ARGS)
 
 dfu-package:
