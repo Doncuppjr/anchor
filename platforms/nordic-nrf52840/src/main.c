@@ -1007,7 +1007,10 @@ static void stop_link(void){
  }
  k_spinlock_key_t key=k_spin_lock(&sample_lock);latest_len=0;pending_pose.len=0;k_spin_unlock(&sample_lock,key);
 }
+static int64_t baud_probe_deadline;
+
 static void reset_host(void){
+ baud_probe_deadline=0;
  stop_link();role_active=false;update_authorized=false;update_selector=0x59;start_requested=false;
  at_line_len=0;k_msgq_purge(&at_q);k_msgq_purge(&headphone_commands);
  atomic_set(&at_baud,57600);
@@ -1021,7 +1024,42 @@ static void reset_host(void){
 }
 static void at_command(const char *s){
  printk("UART AT< %s\n",s);
- if(!strcmp(s,"AT"))uart_reply("OK");
+ if(!strcmp(s,"AT")) {
+  baud_probe_deadline=0;
+  uart_reply("OK");
+ } else if (!strcmp(s,"AT+CAPS?") && atomic_get(&at_baud)==57600) {
+#if defined(CONFIG_BOARD_XIAO_NRF54L15)
+  uart_reply("OK+CAPS:1,BAUD4000000,BAUD1000000,BAUD115200");
+#else
+  uart_reply("OK+CAPS:1,BAUD1000000,BAUD115200");
+#endif
+ } else if (!strncmp(s,"AT+BAUD=",8) && atomic_get(&at_baud)==57600) {
+  unsigned baud;
+#if defined(CONFIG_BOARD_XIAO_NRF54L15)
+  if (!strcmp(s+8,"4000000")) baud=BENCH_FAST_BAUD;
+  else
+#endif
+  if (!strcmp(s+8,"1000000")) baud=BENCH_BAUD;
+  else if (!strcmp(s+8,"115200")) baud=115200;
+  else {uart_reply("ERROR");return;}
+  char reply[32];
+  snprintf(reply,sizeof(reply),"OK+BAUD:%u",baud);
+  uart_reply(reply);
+  k_sleep(K_MSEC(50));
+  struct uart_config config;
+  k_mutex_lock(&uart_tx_mutex,K_FOREVER);
+  int err=uart_config_get(wire_uart,&config);
+  if (!err) {
+   config.baudrate=baud;
+   err=uart_configure(wire_uart,&config);
+  }
+  if (!err) {
+   atomic_set(&at_baud,baud);
+   baud_probe_deadline=k_uptime_get()+1500;
+  }
+  k_mutex_unlock(&uart_tx_mutex);
+  printk("CAPS baud request=%u result=%d active=%ld\n",baud,err,(long)atomic_get(&at_baud));
+ }
  else if(!strcmp(s,"TESTBAUD57600")){struct uart_config c={.baudrate=57600,.parity=UART_CFG_PARITY_NONE,.stop_bits=UART_CFG_STOP_BITS_1,.data_bits=UART_CFG_DATA_BITS_8,.flow_ctrl=UART_CFG_FLOW_CTRL_NONE};int e=uart_configure(wire_uart,&c);atomic_set(&at_baud,e?115200:57600);printk("UART test baud=%ld result=%d\n",(long)atomic_get(&at_baud),e);}
  else if(!strcmp(s,"AT+BAUD4") || !strcmp(s,"AT+BAUD1M")){
   const uint32_t baud = !strcmp(s, "AT+BAUD1M") ? BENCH_BAUD : 115200;
@@ -1615,6 +1653,10 @@ static void sleep_until_host_enabled(void)
 #endif
 
 static void host_poll(void){
+ if (baud_probe_deadline && k_uptime_get()>=baud_probe_deadline) {
+  printk("CAPS baud probe timed out; returning to 57600\n");
+  reset_host();
+ }
  int en=bt_enable_read();
  if(en>=0&&en!=bt_enable_level){
   bt_enable_level=en;
