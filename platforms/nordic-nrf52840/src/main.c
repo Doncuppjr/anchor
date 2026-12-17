@@ -225,6 +225,19 @@ static void cue_report(const char *command)
 }
 
 enum { BENCH_BAUD = 1000000, AUDIO_PACKET_BYTES = 168, LC3_PACKET_BYTES = 125 };
+#if defined(CONFIG_BOARD_XIAO_NRF54L15)
+#define BENCH_FAST_BAUD 4000000
+#endif
+
+static bool bench_wire_baud(unsigned baud)
+{
+#if defined(CONFIG_BOARD_XIAO_NRF54L15)
+ return baud == BENCH_BAUD || baud == BENCH_FAST_BAUD;
+#else
+ return baud == BENCH_BAUD;
+#endif
+}
+
 static atomic_t audio_forward, audio_handle, audio_epoch, audio_discovery;
 static struct bt_conn *audio_peer;
 static atomic_t headphone_scan_until, headphone_targeted, headphone_found;
@@ -321,7 +334,7 @@ static void poll_audio_discovery(struct bt_conn *conn, void *unused)
 {
  ARG_UNUSED(unused);
  if (conn != audio_destination() || !atomic_get(&stream_ready) ||
-     atomic_get(&at_baud) != BENCH_BAUD || !atomic_cas(&audio_discovery, 0, 1)) return;
+     !bench_wire_baud(atomic_get(&at_baud)) || !atomic_cas(&audio_discovery, 0, 1)) return;
  audio_discover = (struct bt_gatt_discover_params){
   .uuid = &audio_uuid.uuid, .func = audio_discovered,
   .start_handle = 1, .end_handle = 0xffff, .type = BT_GATT_DISCOVER_CHARACTERISTIC,
@@ -624,7 +637,7 @@ static struct {
 
 static bool consume_audio_byte(uint8_t byte)
 {
- if (atomic_get(&at_baud) != BENCH_BAUD) return false;
+ if (!bench_wire_baud(atomic_get(&at_baud))) return false;
  if (byte == 0) {
   if (audio_rx.receiving && audio_rx.frame.size) {
    if (audio_rx.overflow) {
@@ -686,26 +699,26 @@ K_MUTEX_DEFINE(uart_tx_mutex);
 static void wire_event(const struct device *dev,struct uart_event *evt,void *ctx){
  if(evt->type==UART_RX_BUF_REQUEST){
   int idx=-1;for(int i=0;i<4;i++)if(!rx_buf_busy[i]){idx=i;break;}
-  if(idx>=0){uint8_t *b=idx==0?uart_rx_buf:uart_rx_buf_pool[idx-1];rx_buf_busy[idx]=true;int e=uart_rx_buf_rsp(dev,b,WIRE_RX_BUF_BYTES);if(e){rx_buf_busy[idx]=false;atomic_inc(&rx_rsp_fail);}if (e || atomic_get(&at_baud) != BENCH_BAUD) printk("UART RX_BUF_REQUEST idx=%d rsp=%d\n",idx,e);}
+  if(idx>=0){uint8_t *b=idx==0?uart_rx_buf:uart_rx_buf_pool[idx-1];rx_buf_busy[idx]=true;int e=uart_rx_buf_rsp(dev,b,WIRE_RX_BUF_BYTES);if(e){rx_buf_busy[idx]=false;atomic_inc(&rx_rsp_fail);}if (e || !bench_wire_baud(atomic_get(&at_baud))) printk("UART RX_BUF_REQUEST idx=%d rsp=%d\n",idx,e);}
   else {atomic_inc(&rx_rsp_fail);printk("UART RX_BUF_REQUEST NO FREE BUFFER\n");}
  }else if(evt->type==UART_RX_RDY){
   for(size_t i=0;i<evt->data.rx.len;i++){uint8_t c=evt->data.rx.buf[evt->data.rx.offset+i];if(!consume_audio_byte(c) && k_msgq_put(&at_q,&c,K_NO_WAIT))printk("AT RX queue full\n");}
-  if (atomic_get(&at_baud) != BENCH_BAUD) printk("AT RX bytes=%u\n",evt->data.rx.len);
+  if (!bench_wire_baud(atomic_get(&at_baud))) printk("AT RX bytes=%u\n",evt->data.rx.len);
  }else if(evt->type==UART_RX_BUF_RELEASED){
-  if (atomic_get(&at_baud) == BENCH_BAUD) {
+  if (bench_wire_baud(atomic_get(&at_baud))) {
    atomic_inc(&rx_switches);
    if (audio_rx.receiving) ++audio_rx.frame.boundaries;
   }
   for(int i=0;i<4;i++){uint8_t *b=i==0?uart_rx_buf:uart_rx_buf_pool[i-1];if(b==evt->data.rx_buf.buf)rx_buf_busy[i]=false;}
  }else if(evt->type==UART_RX_STOPPED){
-  if (atomic_get(&at_baud) == BENCH_BAUD) {
+  if (bench_wire_baud(atomic_get(&at_baud))) {
    atomic_inc(&rx_stops);
    atomic_or(&rx_stop_reason,evt->data.rx_stop.reason);
   } else {
    printk("UART RX_STOPPED reason=%u\n",evt->data.rx_stop.reason);
   }
  }else if(evt->type==UART_RX_DISABLED){
-  const bool streaming = atomic_get(&at_baud) == BENCH_BAUD;
+  const bool streaming = bench_wire_baud(atomic_get(&at_baud));
   if (streaming) atomic_inc(&rx_restarts);
   else printk("UART RX_DISABLED\n");
   if (atomic_get(&uart_enabled)) {
@@ -815,7 +828,7 @@ static void send_diagnostics_after_trainer(void)
 
  unsigned baud = atomic_get(&at_baud);
  bool have_diagnostics = atomic_get(&diagnostics_available);
- if ((!have_diagnostics && baud != BENCH_BAUD) || !atomic_get(&stream_ready) ||
+ if ((!have_diagnostics && !bench_wire_baud(baud)) || !atomic_get(&stream_ready) ||
      (int32_t)(now - next_ms) < 0 || baud < 115200)
   return;
 
@@ -826,7 +839,7 @@ static void send_diagnostics_after_trainer(void)
  if (trainer_pending)
   return;
 
- const unsigned count = baud == BENCH_BAUD ? 9 : 6;
+ const unsigned count = bench_wire_baud(baud) ? 9 : 6;
  if (!have_diagnostics && (kind < 7 || kind >= count)) kind = 7;
  else if (kind >= count) kind = 0;
  size_t n = encode_diagnostics(kind, dma_frame);
@@ -1158,6 +1171,20 @@ static void commands(void)
    printk("PONG ANCHOR " CONFIG_SOC " EN_D0=%d UART=%d baud=%ld wake=%u\n",
           bt_enable_read(), atomic_get(&uart_enabled) != 0,
           (long)atomic_get(&at_baud), !!(reset_cause & RESET_LOW_POWER_WAKE));
+#if defined(CONFIG_BOARD_XIAO_NRF54L15)
+  } else if (!strcmp(line, "WIREBAUD 4000000") || !strcmp(line, "WIREBAUD 1000000")) {
+   const unsigned baud = line[9] == '4' ? BENCH_FAST_BAUD : BENCH_BAUD;
+   struct uart_config config;
+   k_mutex_lock(&uart_tx_mutex, K_FOREVER);
+   int err = uart_config_get(wire_uart, &config);
+   if (!err) {
+    config.baudrate = baud;
+    err = uart_configure(wire_uart, &config);
+   }
+   if (!err) atomic_set(&at_baud, baud);
+   k_mutex_unlock(&uart_tx_mutex);
+   printk("WIREBAUD request=%u result=%d active=%ld\n", baud, err, (long)atomic_get(&at_baud));
+#endif
   } else if (!strcmp(line, "ACLK") || !strcmp(line, "ATRACE") ||
              !strcmp(line, "PTRACE") || !strcmp(line, "PTRACECLEAR")) {
    cue_report(line);
@@ -1287,7 +1314,7 @@ static uint8_t notify(struct bt_conn *c,struct bt_gatt_subscribe_params *p,const
  atomic_inc(&packets);atomic_add(&bytes,len);
  const uint8_t *b=data;uint16_t ch[8];
  if(len==2&&b[0]==13&&b[1]==10)atomic_inc(&boot);
- else if (atomic_get(&at_baud) == BENCH_BAUD && valid_pose(b, len)) {
+ else if (bench_wire_baud(atomic_get(&at_baud)) && valid_pose(b, len)) {
   uint8_t wire[30];
   size_t n = 0;
   wire[n++] = 0x7e;
@@ -1307,7 +1334,7 @@ static uint8_t notify(struct bt_conn *c,struct bt_gatt_subscribe_params *p,const
   /* Let the UART worker start DMA before processing the next notification. */
   if (atomic_get(&fast_pose_dispatch)) k_yield();
  } else if(trainer_decode(b,len,ch)){
-  if (atomic_get(&at_baud) == BENCH_BAUD && atomic_cas(&pose_requested, 0, 1)) {
+  if (bench_wire_baud(atomic_get(&at_baud)) && atomic_cas(&pose_requested, 0, 1)) {
    int error = bt_gatt_write_without_response(c, p->value_handle, "YPS1", 4, false);
    if (error) atomic_clear(&pose_requested);
   }
@@ -1494,7 +1521,7 @@ static bool match_sink(struct bt_data *data, void *out)
 static bool need_audio_peer(void)
 {
  return (atomic_get(&external_audio) || headphone_scanning()) && atomic_get(&stream_ready) &&
-        atomic_get(&at_baud) == BENCH_BAUD && !audio_peer;
+        bench_wire_baud(atomic_get(&at_baud)) && !audio_peer;
 }
 
 static void found(const bt_addr_le_t *addr,int8_t rssi,uint8_t type,struct net_buf_simple *ad){
