@@ -9,6 +9,9 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(NONE)
 
 FILE(GLOB app_sources src/*.c)
+if(NOT CONFIG_BOARD_XIAO_NRF54L15)
+  list(REMOVE_ITEM app_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/phone_cue.c")
+endif()
 # NORDIC SDK APP START
 target_sources(app PRIVATE ${app_sources})
 # NORDIC SDK APP END

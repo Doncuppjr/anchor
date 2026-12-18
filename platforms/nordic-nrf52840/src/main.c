@@ -1,3 +1,6 @@
+#if defined(CONFIG_BOARD_XIAO_NRF54L15)
+#include "phone_cue.h"
+#endif
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/uart.h>
@@ -691,18 +694,35 @@ static uint8_t uart_rx_buf[WIRE_RX_BUF_BYTES], uart_rx_buf_pool[3][WIRE_RX_BUF_B
 static bool rx_buf_busy[4];
 K_MSGQ_DEFINE(at_q,sizeof(uint8_t),256,4);
 static struct k_sem at_ready;
-static char at_line[64];
+static char at_line[80];
 static size_t at_line_len;
 static K_SEM_DEFINE(frame_ready,0,1);
 static K_SEM_DEFINE(tx_finished,0,1);
 K_MUTEX_DEFINE(uart_tx_mutex);
+#if defined(CONFIG_BOARD_XIAO_NRF54L15)
+static K_SEM_DEFINE(wire_rx_disabled, 0, 1);
+static atomic_t wire_rx_reconfiguring;
+#endif
 static void wire_event(const struct device *dev,struct uart_event *evt,void *ctx){
  if(evt->type==UART_RX_BUF_REQUEST){
   int idx=-1;for(int i=0;i<4;i++)if(!rx_buf_busy[i]){idx=i;break;}
   if(idx>=0){uint8_t *b=idx==0?uart_rx_buf:uart_rx_buf_pool[idx-1];rx_buf_busy[idx]=true;int e=uart_rx_buf_rsp(dev,b,WIRE_RX_BUF_BYTES);if(e){rx_buf_busy[idx]=false;atomic_inc(&rx_rsp_fail);}if (e || !bench_wire_baud(atomic_get(&at_baud))) printk("UART RX_BUF_REQUEST idx=%d rsp=%d\n",idx,e);}
   else {atomic_inc(&rx_rsp_fail);printk("UART RX_BUF_REQUEST NO FREE BUFFER\n");}
  }else if(evt->type==UART_RX_RDY){
-  for(size_t i=0;i<evt->data.rx.len;i++){uint8_t c=evt->data.rx.buf[evt->data.rx.offset+i];if(!consume_audio_byte(c) && k_msgq_put(&at_q,&c,K_NO_WAIT))printk("AT RX queue full\n");}
+  for (size_t i = 0; i < evt->data.rx.len; ++i) {
+   uint8_t c = evt->data.rx.buf[evt->data.rx.offset + i];
+   if (consume_audio_byte(c)) continue;
+   if (k_msgq_put(&at_q, &c, K_NO_WAIT)) {
+    printk("AT RX queue full\n");
+    continue;
+   }
+#if defined(CONFIG_BOARD_XIAO_NRF54L15)
+   if ((c == '\r' || c == '\n') && bench_wire_baud(atomic_get(&at_baud)) &&
+       phone_monitor_requested()) {
+    k_sem_give(&at_ready);
+   }
+#endif
+  }
   if (!bench_wire_baud(atomic_get(&at_baud))) printk("AT RX bytes=%u\n",evt->data.rx.len);
  }else if(evt->type==UART_RX_BUF_RELEASED){
   if (bench_wire_baud(atomic_get(&at_baud))) {
@@ -718,6 +738,12 @@ static void wire_event(const struct device *dev,struct uart_event *evt,void *ctx
    printk("UART RX_STOPPED reason=%u\n",evt->data.rx_stop.reason);
   }
  }else if(evt->type==UART_RX_DISABLED){
+#if defined(CONFIG_BOARD_XIAO_NRF54L15)
+  if (atomic_get(&wire_rx_reconfiguring)) {
+   k_sem_give(&wire_rx_disabled);
+   return;
+  }
+#endif
   const bool streaming = bench_wire_baud(atomic_get(&at_baud));
   if (streaming) atomic_inc(&rx_restarts);
   else printk("UART RX_DISABLED\n");
@@ -937,6 +963,31 @@ enum {
 };
 static atomic_t fast_pose_dispatch;
 K_THREAD_DEFINE(wire_tid,1024,wire_thread,NULL,NULL,NULL,WIRE_PRIORITY,0,0);
+/* Re-arm RX with the idle timeout configured for the new baud. */
+static int wire_reconfigure(const struct uart_config *config)
+{
+#if defined(CONFIG_BOARD_XIAO_NRF54L15)
+ if (atomic_get(&uart_enabled)) {
+  k_sem_reset(&wire_rx_disabled);
+  atomic_set(&wire_rx_reconfiguring, 1);
+  int stop = uart_rx_disable(wire_uart);
+  if (!stop) stop = k_sem_take(&wire_rx_disabled, K_MSEC(20));
+  if (stop && stop != -EFAULT) {
+   atomic_clear(&wire_rx_reconfiguring);
+   return stop;
+  }
+  int err = uart_configure(wire_uart, config);
+  if (!err) atomic_set(&at_baud, config->baudrate);
+  memset(rx_buf_busy, 0, sizeof(rx_buf_busy));
+  rx_buf_busy[0] = true;
+  atomic_clear(&wire_rx_reconfiguring);
+  int start = uart_rx_enable(wire_uart, uart_rx_buf, sizeof(uart_rx_buf), WIRE_RX_IDLE_US);
+  if (start) atomic_clear(&uart_enabled);
+  return err ? err : start;
+ }
+#endif
+ return uart_configure(wire_uart, config);
+}
 static int wire_start(void){
  if(atomic_get(&uart_enabled))return 0;
  if(!device_is_ready(wire_uart)){printk("UART not ready\n");return -ENODEV;}
@@ -1008,6 +1059,8 @@ static void stop_link(void){
  k_spinlock_key_t key=k_spin_lock(&sample_lock);latest_len=0;pending_pose.len=0;k_spin_unlock(&sample_lock,key);
 }
 static int64_t baud_probe_deadline;
+static unsigned caps_queries, caps_switches, caps_last_requested, caps_confirmed, caps_timeouts;
+static int caps_switch_result;
 
 static void reset_host(void){
  baud_probe_deadline=0;
@@ -1019,15 +1072,35 @@ static void reset_host(void){
  irq_unlock(irq_key);
  struct uart_config cfg={.baudrate=57600,.parity=UART_CFG_PARITY_NONE,.stop_bits=UART_CFG_STOP_BITS_1,.data_bits=UART_CFG_DATA_BITS_8,.flow_ctrl=UART_CFG_FLOW_CTRL_NONE};
  k_mutex_lock(&uart_tx_mutex,K_FOREVER);
- int e=uart_configure(wire_uart,&cfg);if(!e)atomic_set(&at_baud,57600);
+ int e=wire_reconfigure(&cfg);if(!e)atomic_set(&at_baud,57600);
  k_mutex_unlock(&uart_tx_mutex);printk("BT disabled; baud reset=%d\n",e);
 }
 static void at_command(const char *s){
+
+#if defined(CONFIG_BOARD_XIAO_NRF54L15)
+ if (!strncmp(s, "AT+RIO=", 7)) {
+  phone_gps_receive(s + 7);
+  return;
+ }
+ if (!strncmp(s, "AT+CUE=", 7)) {
+  char *end;
+  unsigned long id = strtoul(s + 7, &end, 10);
+  if (end == s + 7 || *end || id < 1 || id > UINT8_MAX ||
+      phone_cue_send((uint8_t)id)) {
+   uart_reply("ERROR");
+  } else {
+   uart_reply("OK+CUE");
+  }
+  return;
+ }
+#endif
  printk("UART AT< %s\n",s);
  if(!strcmp(s,"AT")) {
+  if (baud_probe_deadline) ++caps_confirmed;
   baud_probe_deadline=0;
   uart_reply("OK");
  } else if (!strcmp(s,"AT+CAPS?") && atomic_get(&at_baud)==57600) {
+  ++caps_queries;
 #if defined(CONFIG_BOARD_XIAO_NRF54L15)
   uart_reply("OK+CAPS:1,BAUD4000000,BAUD1000000,BAUD115200");
 #else
@@ -1042,6 +1115,8 @@ static void at_command(const char *s){
   if (!strcmp(s+8,"1000000")) baud=BENCH_BAUD;
   else if (!strcmp(s+8,"115200")) baud=115200;
   else {uart_reply("ERROR");return;}
+  ++caps_switches;
+  caps_last_requested=baud;
   char reply[32];
   snprintf(reply,sizeof(reply),"OK+BAUD:%u",baud);
   uart_reply(reply);
@@ -1051,8 +1126,9 @@ static void at_command(const char *s){
   int err=uart_config_get(wire_uart,&config);
   if (!err) {
    config.baudrate=baud;
-   err=uart_configure(wire_uart,&config);
+   err=wire_reconfigure(&config);
   }
+  caps_switch_result=err;
   if (!err) {
    atomic_set(&at_baud,baud);
    baud_probe_deadline=k_uptime_get()+1500;
@@ -1060,13 +1136,13 @@ static void at_command(const char *s){
   k_mutex_unlock(&uart_tx_mutex);
   printk("CAPS baud request=%u result=%d active=%ld\n",baud,err,(long)atomic_get(&at_baud));
  }
- else if(!strcmp(s,"TESTBAUD57600")){struct uart_config c={.baudrate=57600,.parity=UART_CFG_PARITY_NONE,.stop_bits=UART_CFG_STOP_BITS_1,.data_bits=UART_CFG_DATA_BITS_8,.flow_ctrl=UART_CFG_FLOW_CTRL_NONE};int e=uart_configure(wire_uart,&c);atomic_set(&at_baud,e?115200:57600);printk("UART test baud=%ld result=%d\n",(long)atomic_get(&at_baud),e);}
+ else if(!strcmp(s,"TESTBAUD57600")){struct uart_config c={.baudrate=57600,.parity=UART_CFG_PARITY_NONE,.stop_bits=UART_CFG_STOP_BITS_1,.data_bits=UART_CFG_DATA_BITS_8,.flow_ctrl=UART_CFG_FLOW_CTRL_NONE};int e=wire_reconfigure(&c);atomic_set(&at_baud,e?115200:57600);printk("UART test baud=%ld result=%d\n",(long)atomic_get(&at_baud),e);}
  else if(!strcmp(s,"AT+BAUD4") || !strcmp(s,"AT+BAUD1M")){
   const uint32_t baud = !strcmp(s, "AT+BAUD1M") ? BENCH_BAUD : 115200;
   uart_reply("OK");k_sleep(K_MSEC(50));
   struct uart_config c={.baudrate=baud,.parity=UART_CFG_PARITY_NONE,.stop_bits=UART_CFG_STOP_BITS_1,.data_bits=UART_CFG_DATA_BITS_8,.flow_ctrl=UART_CFG_FLOW_CTRL_NONE};
   k_mutex_lock(&uart_tx_mutex,K_FOREVER);
-  int e=uart_configure(wire_uart,&c);
+  int e=wire_reconfigure(&c);
   if(!e)atomic_set(&at_baud,baud);
   k_mutex_unlock(&uart_tx_mutex);
   printk("UART baud request=%u result=%d active=%ld\n",baud,e,(long)atomic_get(&at_baud));
@@ -1210,6 +1286,16 @@ static void commands(void)
           bt_enable_read(), atomic_get(&uart_enabled) != 0,
           (long)atomic_get(&at_baud), !!(reset_cause & RESET_LOW_POWER_WAKE));
 #if defined(CONFIG_BOARD_XIAO_NRF54L15)
+  } else if (!strcmp(line, "PHONE ON")) {
+   printk("PHONE_ADVERTISE result=%d\n", phone_cue_advertise());
+  } else if (!strcmp(line, "PHONE CUE")) {
+   phone_cue_send(1);
+  } else if (!strncmp(line, "PHONE CUE ", 10)) {
+   char *end;
+   unsigned long id = strtoul(line + 10, &end, 10);
+   if (end != line + 10 && !*end && id >= 1 && id <= UINT8_MAX) {
+    phone_cue_send((uint8_t)id);
+   }
   } else if (!strcmp(line, "WIREBAUD 4000000") || !strcmp(line, "WIREBAUD 1000000")) {
    const unsigned baud = line[9] == '4' ? BENCH_FAST_BAUD : BENCH_BAUD;
    struct uart_config config;
@@ -1217,12 +1303,16 @@ static void commands(void)
    int err = uart_config_get(wire_uart, &config);
    if (!err) {
     config.baudrate = baud;
-    err = uart_configure(wire_uart, &config);
+    err = wire_reconfigure(&config);
    }
    if (!err) atomic_set(&at_baud, baud);
    k_mutex_unlock(&uart_tx_mutex);
    printk("WIREBAUD request=%u result=%d active=%ld\n", baud, err, (long)atomic_get(&at_baud));
 #endif
+  } else if (!strcmp(line, "CAPSSTATUS")) {
+   printk("CAPSSTATUS queries=%u switches=%u requested=%u result=%d confirmed=%u timeouts=%u baud=%ld\n",
+          caps_queries,caps_switches,caps_last_requested,caps_switch_result,
+          caps_confirmed,caps_timeouts,(long)atomic_get(&at_baud));
   } else if (!strcmp(line, "ACLK") || !strcmp(line, "ATRACE") ||
              !strcmp(line, "PTRACE") || !strcmp(line, "PTRACECLEAR")) {
    cue_report(line);
@@ -1255,7 +1345,7 @@ static void sleep_report(void){
 static void commands(void){
  static char b[48];static unsigned n;uint8_t c;
  while(ring_buf_get(&rx,&c,1)){
- if(c==10||c==13){if(n){b[n]=0;if(!strcmp(b,"UART_DFU")||!strcmp(b,"AT+DOWNLOAD")){printk("UART DFU reboot\n");k_sleep(K_MSEC(100));NRF_POWER->GPREGRET=0x59;sys_reboot(SYS_REBOOT_COLD);}else if(!strcmp(b,"UF2")){printk("UF2 reboot\n");k_sleep(K_MSEC(100));NRF_POWER->GPREGRET=0x57;sys_reboot(SYS_REBOOT_COLD);}else if(!strcmp(b,"TESTBAUD57600")){if(atomic_get(&uart_enabled)){struct uart_config c={.baudrate=57600,.parity=UART_CFG_PARITY_NONE,.stop_bits=UART_CFG_STOP_BITS_1,.data_bits=UART_CFG_DATA_BITS_8,.flow_ctrl=UART_CFG_FLOW_CTRL_NONE};int e=uart_configure(wire_uart,&c);atomic_set(&at_baud,e?115200:57600);printk("UART test baud=%ld result=%d\n",(long)atomic_get(&at_baud),e);}}else if(!strcmp(b,"UART_START")){uart_start_retries=5;wire_start();}
+ if(c==10||c==13){if(n){b[n]=0;if(!strcmp(b,"UART_DFU")||!strcmp(b,"AT+DOWNLOAD")){printk("UART DFU reboot\n");k_sleep(K_MSEC(100));NRF_POWER->GPREGRET=0x59;sys_reboot(SYS_REBOOT_COLD);}else if(!strcmp(b,"UF2")){printk("UF2 reboot\n");k_sleep(K_MSEC(100));NRF_POWER->GPREGRET=0x57;sys_reboot(SYS_REBOOT_COLD);}else if(!strcmp(b,"TESTBAUD57600")){if(atomic_get(&uart_enabled)){struct uart_config c={.baudrate=57600,.parity=UART_CFG_PARITY_NONE,.stop_bits=UART_CFG_STOP_BITS_1,.data_bits=UART_CFG_DATA_BITS_8,.flow_ctrl=UART_CFG_FLOW_CTRL_NONE};int e=wire_reconfigure(&c);atomic_set(&at_baud,e?115200:57600);printk("UART test baud=%ld result=%d\n",(long)atomic_get(&at_baud),e);}}else if(!strcmp(b,"UART_START")){uart_start_retries=5;wire_start();}
  else if(!strcmp(b,"VCC_LOW")){int e=vcc_set(0);printk("VCC P0.13=LOW (VCC OFF) result=%d readback=%d\\n",e,vcc_level());}
  else if(!strcmp(b,"VCC_HIGH")){int e=vcc_set(1);printk("VCC P0.13=HIGH (VCC ON) result=%d readback=%d\\n",e,vcc_level());}else if(!strcmp(b,"BT_START")){role_active=true;start_requested=true;}else if(!strncmp(b,"AUDIOEVENT ",11)){
  char *end;
@@ -1264,7 +1354,9 @@ static void commands(void){
   audio_event_us = value;
   printk("AUDIOEVENT %u\n", audio_event_us);
  } else printk("AUDIOEVENT INVALID\n");
- }else if(!strcmp(b,"AUDIOPEER ON") || !strcmp(b,"AUDIOPEER OFF")){
+ }
+
+ else if(!strcmp(b,"AUDIOPEER ON") || !strcmp(b,"AUDIOPEER OFF")){
   atomic_clear(&headphone_targeted);
   atomic_clear(&headphone_scan_until);
   set_audio_peer(!strcmp(b,"AUDIOPEER ON"));
@@ -1652,8 +1744,60 @@ static void sleep_until_host_enabled(void)
 }
 #endif
 
+#if defined(CONFIG_BOARD_XIAO_NRF54L15)
+static void phone_poll(void)
+{
+ static int64_t advertised_at, reported_at;
+ static bool reported;
+ const int64_t now = k_uptime_get();
+ if (started && bt_enable_level == 0 && now >= advertised_at) {
+  phone_cue_poll_advertising();
+  advertised_at = now + 1000;
+ }
+
+ if (!role_active || !atomic_get(&central_active) || !bench_wire_baud(atomic_get(&at_baud))) {
+  reported = false;
+  return;
+ }
+ uint8_t browse[4];
+ if (phone_take_browse_request(browse)) {
+  char line[11] = "RB";
+  bin2hex(browse, sizeof(browse), line + 2, sizeof(line) - 2);
+  uart_reply(line);
+ }
+ uint8_t edit[PHONE_INPUT_EDIT_SIZE];
+ if (phone_take_input_edit(edit)) {
+  /* Seven bytes fit in ten unpadded Base64 characters. The trainer parser
+   * accepts only short control lines alongside its binary frames. */
+  static const char alphabet[] =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  char line[12] = "E";
+  uint32_t bits = 0;
+  unsigned available = 0;
+  unsigned at = 1;
+  for (size_t i = 0; i < sizeof(edit); ++i) {
+   bits = (bits << 8) | edit[i];
+   available += 8;
+   while (available >= 6) {
+    available -= 6;
+    line[at++] = alphabet[(bits >> available) & 63u];
+   }
+  }
+  line[at] = alphabet[(bits << (6 - available)) & 63u];
+  uart_reply(line);
+ }
+ const bool requested = phone_monitor_requested();
+ if (requested != reported || (requested && now >= reported_at)) {
+  uart_reply(requested ? "RIO:1" : "RIO:0");
+  reported = requested;
+  reported_at = now + 1000;
+ }
+}
+#endif
+
 static void host_poll(void){
  if (baud_probe_deadline && k_uptime_get()>=baud_probe_deadline) {
+  ++caps_timeouts;
   printk("CAPS baud probe timed out; returning to 57600\n");
   reset_host();
  }
@@ -1749,6 +1893,19 @@ int main(void){
    if (need_audio_peer()) scan();
    diagnostics_poll_at = k_uptime_get() + 1000;
   }
-  host_poll();if(!heartbeat_result)leds_tick();commands();run_headphone_commands();if(atomic_get(&uart_enabled))uart_commands();if(!atomic_get(&uart_enabled)&&uart_start_retries<5&&k_uptime_get()>=next_uart_retry){uart_start_retries++;uart_result=wire_start();next_uart_retry=k_uptime_get()+500;printk("UART startup retry=%u result=%d\n",uart_start_retries,uart_result);}if(start_requested&&!started){start_requested=false;printk("BT starting\n");int e=start_bluetooth();printk("BT init=%d\n",e);if(!e){started=true;scan();}}if(k_uptime_get()>=next){printk("STATS packets=%ld bytes=%ld\n",(long)atomic_get(&packets),(long)atomic_get(&bytes));uint16_t ch[8];size_t len;k_spinlock_key_t key=k_spin_lock(&sample_lock);memcpy(ch,latest,sizeof(ch));len=latest_len;k_spin_unlock(&sample_lock,key);
- printk("FRAMES valid=%ld invalid=%ld boot=%ld len=%u channels=%u,%u,%u,%u,%u,%u,%u,%u\n",(long)atomic_get(&valid),(long)atomic_get(&invalid),(long)atomic_get(&boot),(unsigned)len,ch[0],ch[1],ch[2],ch[3],ch[4],ch[5],ch[6],ch[7]);printk("UART done=%ld abort=%ld error=%ld skipped=%ld\n",(long)atomic_get(&uart_done),(long)atomic_get(&uart_abort),(long)atomic_get(&uart_error),(long)atomic_get(&uart_skipped));next=k_uptime_get()+2000;}k_sleep(K_MSEC(10));}
+  host_poll();
+#if defined(CONFIG_BOARD_XIAO_NRF54L15)
+  phone_poll();
+#endif
+  if(!heartbeat_result)leds_tick();
+  commands();run_headphone_commands();if(atomic_get(&uart_enabled))uart_commands();if(!atomic_get(&uart_enabled)&&uart_start_retries<5&&k_uptime_get()>=next_uart_retry){uart_start_retries++;uart_result=wire_start();next_uart_retry=k_uptime_get()+500;printk("UART startup retry=%u result=%d\n",uart_start_retries,uart_result);}if(start_requested&&!started){start_requested=false;printk("BT starting\n");int e=start_bluetooth();printk("BT init=%d\n",e);if(!e){started=true;scan();}}if(k_uptime_get()>=next){printk("STATS packets=%ld bytes=%ld\n",(long)atomic_get(&packets),(long)atomic_get(&bytes));uint16_t ch[8];size_t len;k_spinlock_key_t key=k_spin_lock(&sample_lock);memcpy(ch,latest,sizeof(ch));len=latest_len;k_spin_unlock(&sample_lock,key);
+ printk("FRAMES valid=%ld invalid=%ld boot=%ld len=%u channels=%u,%u,%u,%u,%u,%u,%u,%u\n",(long)atomic_get(&valid),(long)atomic_get(&invalid),(long)atomic_get(&boot),(unsigned)len,ch[0],ch[1],ch[2],ch[3],ch[4],ch[5],ch[6],ch[7]);printk("UART done=%ld abort=%ld error=%ld skipped=%ld\n",(long)atomic_get(&uart_done),(long)atomic_get(&uart_abort),(long)atomic_get(&uart_error),(long)atomic_get(&uart_skipped));next=k_uptime_get()+2000;}
+#if defined(CONFIG_BOARD_XIAO_NRF54L15)
+  /* Keep one owner for the AT parser. A complete UART line can update the
+   * RIO register immediately without waiting for the housekeeping timeout. */
+  k_sem_take(&at_ready, K_MSEC(10));
+#else
+  k_sleep(K_MSEC(10));
+#endif
+ }
 }
