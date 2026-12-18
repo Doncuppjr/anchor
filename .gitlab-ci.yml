@@ -40,3 +40,23 @@ firmware:
     paths:
       - build/ci/nordic-nrf52840/zephyr/zephyr.uf2
       - build/ci/nordic-nrf52840/zephyr/zephyr.hex
+
+firmware-xiao-nrf54l15:
+  stage: build
+  image: ghcr.io/nrfconnect/sdk-nrf-toolchain:v3.4.3
+  script:
+    - apt-get update -qq
+    - apt-get install -y --no-install-recommends make
+    - NCS_DIR=$(mktemp -d)
+    - west init -m https://github.com/nrfconnect/sdk-nrf --mr v3.4.3 "$NCS_DIR"
+    - cd "$NCS_DIR"
+    - west update --narrow -o=--depth=1
+    - export ZEPHYR_BASE="$PWD/zephyr"
+    - cd "$CI_PROJECT_DIR"
+    - make build BOARD=xiao_nrf54l15/nrf54l15/cpuapp BUILD_DIR="$CI_PROJECT_DIR/build/ci"
+    - grep -qx 'CONFIG_BT_SHORTER_CONNECTION_INTERVALS=y' build/ci/zephyr/.config
+    - grep -qx 'CONFIG_BT_CTLR_SDC_CONN_ANCHOR_POINT_REPORT=y' build/ci/zephyr/.config
+  artifacts:
+    name: "anchor-xiao-nrf54l15-$CI_COMMIT_SHORT_SHA"
+    paths:
+      - build/ci/zephyr/zephyr.hex

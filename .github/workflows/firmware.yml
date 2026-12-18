@@ -13,7 +13,7 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    container: ghcr.io/nrfconnect/sdk-nrf-toolchain:v3.3.0
+    container: ghcr.io/nrfconnect/sdk-nrf-toolchain:${{ matrix.sdk }}
     defaults:
       run:
         shell: bash
@@ -22,12 +22,19 @@ jobs:
         include:
           - board: xiao_ble/nrf52840
             artifact: anchor-xiao-nrf52840
+            sdk: v3.3.0
             output: build/ci/nordic-nrf52840/zephyr
           - board: xiao_ble/nrf52840/sense
             artifact: anchor-xiao-nrf52840-sense
+            sdk: v3.3.0
             output: build/ci/nordic-nrf52840/zephyr
           - board: xiao_nrf54lm20a/nrf54lm20a/cpuapp
             artifact: anchor-xiao-nrf54lm20a
+            sdk: v3.3.0
+            output: build/ci/zephyr
+          - board: xiao_nrf54l15/nrf54l15/cpuapp
+            artifact: anchor-xiao-nrf54l15
+            sdk: v3.4.3
             output: build/ci/zephyr
     steps:
       - uses: actions/checkout@v4
@@ -35,9 +42,11 @@ jobs:
         run: |
           apt-get update -qq
           apt-get install -y --no-install-recommends make
-      - name: Initialize nRF Connect SDK 3.3.0
+      - name: Initialize nRF Connect SDK
+        env:
+          NCS_VERSION: ${{ matrix.sdk }}
         run: |
-          west init -m https://github.com/nrfconnect/sdk-nrf --mr v3.3.0 "$RUNNER_TEMP/ncs"
+          west init -m https://github.com/nrfconnect/sdk-nrf --mr "$NCS_VERSION" "$RUNNER_TEMP/ncs"
           cd "$RUNNER_TEMP/ncs"
           west update --narrow -o=--depth=1
           printf 'ZEPHYR_BASE=%s\n' "$PWD/zephyr" >> "$GITHUB_ENV"
@@ -57,10 +66,14 @@ jobs:
       - name: Verify SCI is enabled
         env:
           OUTPUT: ${{ matrix.output }}
+          BOARD: ${{ matrix.board }}
         run: |
           grep -qx 'CONFIG_BT_SHORTER_CONNECTION_INTERVALS=y' "$OUTPUT/.config"
           test -s "$OUTPUT/zephyr.hex"
-          if [[ "$OUTPUT" == build/ci/zephyr ]]; then
+          if [[ "$BOARD" == xiao_nrf54l15/* ]]; then
+            grep -qx 'CONFIG_BOARD_XIAO_NRF54L15=y' "$OUTPUT/.config"
+            grep -qx 'CONFIG_BT_CTLR_SDC_CONN_ANCHOR_POINT_REPORT=y' "$OUTPUT/.config"
+          elif [[ "$BOARD" == xiao_nrf54lm20a/* ]]; then
             grep -qx 'CONFIG_BOARD_XIAO_NRF54LM20A=y' "$OUTPUT/.config"
             grep -qx 'CONFIG_BT_L2CAP_TX_MTU=247' "$OUTPUT/.config"
           else
