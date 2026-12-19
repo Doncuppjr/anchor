@@ -5,10 +5,12 @@
 <title>Install ANCHOR</title>
 <main>
   <h1>Install ANCHOR</h1>
-  <p>Use USB UF2 to install the nRF52840 firmware on the XIAO. Once ANCHOR is
-    installed in a TX15, the radio also supports module updates over USB or
-    Bluetooth with the matching Nordic bootloader.</p>
-  <p><a href="https://github.com/Doncuppjr/anchor#build">Build the SCI firmware</a></p>
-  <p><a href="https://github.com/Doncuppjr/anchor/blob/main/platforms/nordic-nrf52840/docs/XIAO-VALIDATION.md">Follow the flashing and update guide</a></p>
+  <p>For the original XIAO nRF52840 installation on a TX15, load the matching UF2 through the XIAO USB bootloader. The TX15 supports module updates over USB or Bluetooth with the matching Nordic bootloader.</p>
+  <p>For the current TX16S Mk3 reference, use the XIAO nRF54L15 image and the onboard CMSIS-DAP programming path. The Mk3 connects to Anchor on AUX2. Use the build and harness instructions for your board revision.</p>
+  <ul>
+    <li><a href="https://github.com/Doncuppjr/anchor#build">Choose the Nordic build and artifact</a></li>
+    <li><a href="https://github.com/Doncuppjr/anchor/blob/main/BOM.md">Check the TX15 and Mk3 wiring</a></li>
+    <li><a href="https://github.com/Doncuppjr/anchor/blob/main/platforms/nordic-nrf52840/docs/XIAO-VALIDATION.md">Follow the TX15 UF2 and module-update guide</a></li>
+  </ul>
 </main>
 </html>

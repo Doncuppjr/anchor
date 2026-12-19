@@ -27,3 +27,5 @@ From an initialized nRF Connect SDK 3.3.0 workspace, build the firmware
 with `west build --no-sysbuild -b promicro_nrf52840/nrf52840/uf2
 /path/to/anchor/platforms/nice-nano`. The output is `zephyr/zephyr.uf2`
 in the build directory.
+
+This is the separate programmable bench speaker receiver. Direct connections to commercial LE Audio headphones use a different transport and depend on the headset and matching firmware. The RIO phone path sends radio cue IDs and uses the phone's own audio output. [System hardware and build matrix](../../README.md)

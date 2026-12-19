@@ -2,7 +2,7 @@
 
 ANCHOR uses Zephyr and nRF Connect SDK for its Bluetooth LE trainer bridge.
 
-The current reference target is the Seeed XIAO nRF52840 Sense. See [XIAO validation](docs/XIAO-VALIDATION.md) for the verified baseline.
+This page documents the original XIAO nRF52840 Sense implementation and TX15 validation. See [XIAO validation](docs/XIAO-VALIDATION.md) for that baseline and the [hardware matrix](../../README.md) for the current nRF54 targets.
 
 - Zephyr board: `xiao_ble/nrf52840/sense`
 - MCU: Nordic nRF52840
@@ -103,3 +103,5 @@ application heartbeat. USB diagnostic commands VCC_LOW and VCC_HIGH remain
 available to test the rail manually. This pin polarity is specific to the
 Teyleten Robot / nRFMicro-style board documented here; do not generalize
 it to every board sold as a Pro Micro nRF52840.
+
+For the Mk3 nRF54L15 path, the board overlay maps UARTE00 to the existing D6/D7 UART pins. The early capability query uses the factory 57,600 baud and the reference Mk3 negotiates 4 Mbaud. Use the build and flashing method for the exact board. [Current wiring](../../BOM.md)
