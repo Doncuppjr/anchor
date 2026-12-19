@@ -1,6 +1,6 @@
 # ANCHOR bill of materials
 
-For one native Nordic ANCHOR module installed in a RadioMaster TX15.
+The original TX15 assembly uses XIAO nRF52840. The current reference Mk3 assembly uses XIAO nRF54L15. Match each harness and image to the radio and board revision.
 
 | Qty | Part | Specification and source |
 | ---: | --- | --- |
@@ -9,7 +9,7 @@ For one native Nordic ANCHOR module installed in a RadioMaster TX15.
 | 5 | Pre-crimped silicone leads | Use the GH-compatible leads from the same kit for TX, RX, active-low enable, ground and module power. |
 | 1 set | Insulation and strain relief | Insulate the soldered leads and secure the module and harness inside the radio. |
 
-## TX15 connections
+## Original TX15 connections
 
 | TX15 signal | XIAO connection |
 | --- | --- |
@@ -47,3 +47,7 @@ covers the TX15 wiring, the 875 µs link and the custom module-update bootloader
 Use that procedure for the reference Sense build.
 
 The companion tracker materials are in the [YACHT BOM](https://github.com/Doncuppjr/yacht/blob/main/BOM.md).
+
+## TX16S Mk3 reference
+
+Use a XIAO nRF54L15 as ANCHOR connected to AUX2/USART3. On the Mk3 reference, USART3 TX (PB10) goes to XIAO D7/RX and USART3 RX (PB11) goes to D6/TX. The Mk3 AUX2 enable is active low on PE6 and the firmware uses XIAO D0 as module enable. Confirm the signal and power assignment on the specific harness before wiring. Use common ground, 3.3 V logic and the intended board power input. The non-Sense XIAO nRF54LM20A is an alternate Mk3 bench board. Fit the correct antenna for the selected board and RF configuration. [XIAO nRF54L15 pinout](https://wiki.seeedstudio.com/xiao_nrf54l15_sense_getting_started/) · [EdgeTX Mk3 target definition](https://github.com/Doncuppjr/edgetx/blob/main/radio/src/targets/tx16smk3/hal.h)

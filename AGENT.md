@@ -3,8 +3,7 @@
 ANCHOR is the Bluetooth LE central and UART trainer bridge for EdgeTX.
 YACHT is the separate head tracker. Supported firmware targets Nordic
 hardware with Shorter Connection Intervals (SCI). The current targets are
-XIAO nRF52840, XIAO nRF52840 Sense, XIAO nRF54L15, and XIAO nRF54LM20A V1.0. The Sense is
-the TX15 bench reference. The LM20A is also bench-tested with the TX16S Mk3.
+XIAO nRF52840, XIAO nRF52840 Sense, XIAO nRF54L15, and XIAO nRF54LM20A V1.0. The nRF52840 Sense is the original TX15 reference. The nRF54L15 is the current Mk3/RIO reference and the non-Sense LM20A was also tested there.
 
 ## Build and check
 
@@ -43,8 +42,7 @@ commands aligned. Publish nRF52840 UF2 and HEX and the nRF54L15 and LM20A CMSIS-
   `make dfu-package`. Match the bootloader before testing a module update.
   [Bootloader patches](platforms/nordic-nrf52840/bootloader/README.md) ·
   [Flashing and recovery](platforms/nordic-nrf52840/docs/XIAO-VALIDATION.md)
-- Check the negotiated interval and LE PHY on hardware. The reference pair
-  negotiated 875 µs at LE 2M. For trainer or update changes, bench-check
+- Check the negotiated interval and LE PHY on hardware. The current Mk3 reference pair uses 2.5 ms SCI at LE 2M. The earlier TX15 benchmark negotiated 875 µs under a different load. For trainer or update changes, bench-check
   channel flow, update completion, and reconnection with the matching TX15
   build. [EdgeTX integration guide](https://github.com/Doncuppjr/edgetx/blob/main/docs/demos/TX15-ANCHOR-YACHT-PIPELINE.md)
 
@@ -90,3 +88,9 @@ license notices. BTWifiModule is a protocol reference.
 
 [Nordic BLE scheduling reference](https://github.com/nrfconnect/sdk-nrfxlib/blob/main/softdevice_controller/doc/scheduling.rst) ·
 [Age of Information survey](https://arxiv.org/abs/2007.08564)
+
+## Current transport contract
+
+The Mk3 reference uses AUX2/USART3 with nRF54L15 on D6/D7. Start capability exchange at 57,600 baud and select the fastest verified mutual UART rate. Preserve the legacy handshake and recovery fallback. Use bounded DMA and compare fresh UART error counters after boot and reconnect. The 4 Mbaud UART rate is independent of the BLE PHY.
+
+Keep RIO's acknowledged browse/edit transactions separate from latest-value streams. EdgeTX owns model identity, validation and durable saves. The Bluetooth bridge relays the request and reply and keeps Yacht tracking independent. The RIO cue-ID path and the direct Anchor audio path have different buffering and failure modes. Test each individually before running combined load. [RIO development rules](https://github.com/Doncuppjr/rio/blob/main/AGENTS.md)
