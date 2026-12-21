@@ -18,3 +18,11 @@ All three prices cover only 44 of 45 placements. U1 (Nordic NRF54L15-QFAA-R, C42
 - C5 and C12 use 0201 Yageo X7R +/-10% at 25 V and 16 V respectively. Same nominal values. Verify DC bias and impedance.
 - C9 uses Murata GJM 2 pF 25 V C0G, W tolerance. Check RF matching and antenna performance with the pack and case installed.
 - C24 uses 51 pF +/-2% C0G **only as a cost proxy**. This differs from both the baseline quote alternate and TI's 50 pF ISET recommendation for low charge currents (https://www.ti.com/lit/ds/symlink/bq25185.pdf). Retain 50 pF for engineering review. Charging remains disabled. Validate before release.
+
+### Ten-board sourcing update
+
+JLCPCB Global Sourcing listed the same QFN48 silicon as NRF54L15-QFAA-R7 via Element at $53.54 for 10 on 2026-12-21, with 8–18 business days indicated. Use JLCPCB-QFAA-R7-quote.csv with the unchanged CPL for this inquiry. U1 intentionally has no library ID pending association with sourced stock. Do not omit U1 or use the -R library code for the -R7 quote. No inventory reserved. The earlier ten-board projection used the unavailable -R price and is superseded by this sourcing scenario.
+
+The 33-line PCBA subtotal of $253.23 plus processors comes to $306.77 before extra assembly fees. Allowing the same $10.65 in estimated U1 placement, feeder and inspection charges gives $317.42 before shipping, taxes and any other sourcing costs. A turnkey vendor total is pending. All engineering holds above still apply.
+
+The front legend reads A4 and the back reads YACHT A4. See [the two legend crops](A4-silkscreen.png) rendered from Gerbers-review.zip, viewed from the respective sides. Change both labels when revising the PCB. The R7 packaging choice does not change the PCB revision.
