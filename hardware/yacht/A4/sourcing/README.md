@@ -6,3 +6,15 @@ Quote five matching boards from the parent directory Gerbers-review.zip. Use the
 - One-sided top SMT. 45 fitted components per board, 34 distinct lines, 225 placements total. DNP C25, C26, R5, R6 and R8. Do not apply paste on empty sites. J1–J3 and TP1–TP6 are copper pads. No header, battery, thermistor, enclosure, programming, fixture or shipping included in the board-only comparison.
 - Keep R7 populated. Charging is intentionally disabled. For pricing only, C24 uses a readily specified 51 pF ±1% alternate to the 50 pF design target. Engineering approval required before fitting. Verify effective capacitance, crystal loads and ESR, RF passives, exposed-pad stencil and orientation before assembly. Nordic and Johanson entries listed under generic JLC assembly codes require original manufacturer and package confirmation.
 - The schematic and placement package in the parent directory are authoritative for connectivity and geometry. Refer to the [engineering notes](../README.md) for commissioning constraints. No board has been validated on hardware.
+
+## JLCPCB stock comparison on 2026-12-21
+
+Use JLCPCB-stock-quote.csv with JLCPCB-CPL.csv for quotation only. This separate variant preserves the original design files. JLCPCB-line-prices.csv gives USD line totals including vendor quantity allowances. JLCPCB-lots.csv separates calculator results from projections. These are three independent quotes, with no stock reserved. Standard assembly uses JLCPCB rails at 71 x 71 mm billing size. Normal turnaround shown was three days for fabrication plus three to four for assembly.
+
+All three prices cover only 44 of 45 placements. U1 (Nordic NRF54L15-QFAA-R, C42458750) was short the full quantity. Never release this partial quote for fabrication. Projections add the displayed unavailable U1 line, one $1.55 feeder, $0.08 SMT and $0.83 inspection per board. Actual X-ray tiers may change. No allowance for special sourcing, extra processors, consignment, duties, delivery, or taxes. No battery or enclosure.
+
+- ANT1 uses the identical Johanson MPN under C17531353. D2 uses the QYL ordering suffix. C3, C13 and D1 use the matched catalog IDs.
+- C1/C2 use 2.2 uF Murata 4 V X6S, same 0201 size and +/-20% tolerance. Check effective capacitance under bias on each rail against Nordic guidance before release.
+- C5 and C12 use 0201 Yageo X7R +/-10% at 25 V and 16 V respectively. Same nominal values. Verify DC bias and impedance.
+- C9 uses Murata GJM 2 pF 25 V C0G, W tolerance. Check RF matching and antenna performance with the pack and case installed.
+- C24 uses 51 pF +/-2% C0G **only as a cost proxy**. This differs from both the baseline quote alternate and TI's 50 pF ISET recommendation for low charge currents (https://www.ti.com/lit/ds/symlink/bq25185.pdf). Retain 50 pF for engineering review. Charging remains disabled. Validate before release.
