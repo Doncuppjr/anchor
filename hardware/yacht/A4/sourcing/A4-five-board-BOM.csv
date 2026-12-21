@@ -1,0 +1,35 @@
+﻿References,Qty per board,Qty for 5 before attrition,Manufacturer,MPN for quote,Package,Specification,JLC candidate,Catalog lookup
+ANT1,1,5,Johanson Technology,2450AT07A0100001T,Johanson 07,2.4 GHz,C9900098127,https://jlcpcb.com/parts/componentSearch?searchTxt=C9900098127
+"C1,C2",2,10,Murata,GRM033D80E225ME47D,0201,2.2uF X6T 2.5V 20%,,
+C3,1,5,Murata,GRM155C80J106ME11D,0402,10uF X6S 6.3V 20%,,
+"C4,C7,C8,C10,C14,C15,C16,C17",8,40,Venkel,C0201X7R6R3-104KNP,0201,100nF X7R 6.3V 10%,C3858948,https://jlcpcb.com/parts/componentSearch?searchTxt=C3858948
+C5,1,5,Venkel,C0201X7R100-222KNP,0201,2.2nF X7R 10V 10%,C3907895,https://jlcpcb.com/parts/componentSearch?searchTxt=C3907895
+C6,1,5,Murata,GJM0335C1E1R5WB01D,0201,1.5pF C0G 25V 0.05pF,C435397,https://jlcpcb.com/parts/componentSearch?searchTxt=C435397
+C9,1,5,Murata,GRM0335C1E2R0WA01D,0201,2pF C0G 25V 0.05pF,C1864224,https://jlcpcb.com/parts/componentSearch?searchTxt=C1864224
+C11,1,5,Murata,GJM0335C1HR30WB01D,0201,0.3pF C0G 50V 0.05pF,C3904589,https://jlcpcb.com/parts/componentSearch?searchTxt=C3904589
+C12,1,5,Wurth Elektronik,885012204005,0201,10nF X7R 10V 10%,C20040684,https://jlcpcb.com/parts/componentSearch?searchTxt=C20040684
+C13,1,5,Murata,GJM0335C1E3R9WB01D,0201,3.9pF C0G 25V 0.05pF,,
+"C18,C20",2,10,Samsung Electro-Mechanics,CL05A225KO5NQNC,0402,2.2uF X5R 16V 10%,C170151,https://jlcpcb.com/parts/componentSearch?searchTxt=C170151
+C19,1,5,Samsung Electro-Mechanics,CL10A225KA8NNNC,0603,2.2uF X5R 25V 10%,C57895,https://jlcpcb.com/parts/componentSearch?searchTxt=C57895
+C21,1,5,Samsung Electro-Mechanics,CL21A475KAQNNNE,0805,4.7uF X5R 25V 10%,C1779,https://jlcpcb.com/parts/componentSearch?searchTxt=C1779
+C22,1,5,Samsung Electro-Mechanics,CL21A106KAYNNNE,0805,10uF X5R 25V 10%,C15850,https://jlcpcb.com/parts/componentSearch?searchTxt=C15850
+C23,1,5,Samsung Electro-Mechanics,CL10A475KP8NNNC,0603,4.7uF X5R 10V 10%,C1705,https://jlcpcb.com/parts/componentSearch?searchTxt=C1705
+C24,1,5,Johanson Dielectrics,250R05L510FV4T,0201,51pF C0G 25V 1% QUOTE ALTERNATE to 50pF,C2292507,https://jlcpcb.com/parts/componentSearch?searchTxt=C2292507
+D1,1,5,Texas Instruments,ESD401DPYR,DPY-2,ESD401,,
+D2,1,5,Nexperia,PMEG2005EL-Q,SOD882,20V 500mA Schottky,,
+FB1,1,5,TDK,MMZ0603S121CT000,0201,120R at 100MHz 200mA,C76801,https://jlcpcb.com/parts/componentSearch?searchTxt=C76801
+L1,1,5,Murata,LQM18PN4R7MFRL,0603,4.7uH 20%,C114862,https://jlcpcb.com/parts/componentSearch?searchTxt=C114862
+L2,1,5,Murata,LQP03HQ2N7B02D,0201,2.7nH 0.1nH,C7216765,https://jlcpcb.com/parts/componentSearch?searchTxt=C7216765
+"L3,L4",2,10,Murata,LQP03HQ3N5B02D,0201,3.5nH 0.1nH,C3911055,https://jlcpcb.com/parts/componentSearch?searchTxt=C3911055
+R1,1,5,Yageo,RC0201FR-071KL,0201,1k 1%,C138165,https://jlcpcb.com/parts/componentSearch?searchTxt=C138165
+"R2,R3",2,10,Yageo,RC0402FR-074K7L,0402,4.7k 1%,C105871,https://jlcpcb.com/parts/componentSearch?searchTxt=C105871
+R4,1,5,Yageo,RC0402FR-0747KL,0402,47k 1%,C93943,https://jlcpcb.com/parts/componentSearch?searchTxt=C93943
+R7,1,5,Yageo,RC0201FR-0710KL,0201,10k 1%,C106225,https://jlcpcb.com/parts/componentSearch?searchTxt=C106225
+R9,1,5,Yageo,RC0201JR-070RL,0201,0R jumper,C106228,https://jlcpcb.com/parts/componentSearch?searchTxt=C106228
+U1,1,5,Nordic Semiconductor,NRF54L15-QFAA-R,QFN48 6x6,nRF54L15 QFAA,C9900147481,https://jlcpcb.com/parts/componentSearch?searchTxt=C9900147481
+U2,1,5,STMicroelectronics,LSM6DSV16XTR,LGA14,6-axis IMU,C5267406,https://jlcpcb.com/parts/componentSearch?searchTxt=C5267406
+U3,1,5,Bosch Sensortec,BMM350,WLCSP9,Magnetometer,C17225907,https://jlcpcb.com/parts/componentSearch?searchTxt=C17225907
+U4,1,5,Texas Instruments,TPS7A2018PDBVR,SOT-23-5,1.8V LDO,C963430,https://jlcpcb.com/parts/componentSearch?searchTxt=C963430
+U5,1,5,Texas Instruments,BQ25185DLHR,WSON10,Charger,C19725033,https://jlcpcb.com/parts/componentSearch?searchTxt=C19725033
+X1,1,5,Micro Crystal,CM8V-T1A-32.768KHZ-9PF-20PPM-TB-QA,2012-2P,32.768kHz 9pF 20ppm,C5366546,https://jlcpcb.com/parts/componentSearch?searchTxt=C5366546
+X2,1,5,YXC,XL7EL89CKI-111YLC-32M,2016-4P,32MHz 8pF,C2965582,https://jlcpcb.com/parts/componentSearch?searchTxt=C2965582

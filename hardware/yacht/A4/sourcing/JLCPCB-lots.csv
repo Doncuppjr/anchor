@@ -1,0 +1,4 @@
+Boards,PCB,Setup,Stencil,Stocked parts,Feeders,SMT,Fixture,X-ray,Packaging,Quoted without U1,U1 indicative,Extra feeder,Extra SMT estimate,Extra X-ray estimate,Projected total USD,Projected USD each
+5,25.2,25.75,8.27,61.33,51.15,2.13,16.54,16.5,0.5,207.37,22.9025,1.55,0.4,4.15,236.3725,47.2745
+10,31.8,25.75,8.27,99.67,51.15,2.94,16.54,16.6,0.51,253.23,39.39,1.55,0.8,8.3,303.27,30.327
+25,60.1,25.75,8.27,238.53,51.15,6.04,16.54,41.5,0.53,448.41,98.475,1.55,2.0,20.75,571.185,22.8474
