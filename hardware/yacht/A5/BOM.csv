@@ -1,0 +1,40 @@
+﻿Ref,Part or nominal,Pattern,State,Design note
+C13,DNP,C_0402_NoPaste,DNP,Optional reset cap
+C14,100n,C_0201,Review,X7R 6.3V / U2.5
+C15,100n,C_0201,Review,X7R 6.3V / U2.8
+C16,100n,C_0201,Review,X7R 6.3V / U3.C1
+C17,100n,C_0201,Review,X7R 6.3V / U3.B3
+C18,2.2u,C_0402,Review,Low impedance per Bosch CRST
+C19,4.7u,C_0603,Review,10V X5R / local input bypass
+C20,4.7u,C_0603,Review,10V X5R / local output bypass
+C21,4.7u,C_0805,Review,25V X5R / check effective capacitance
+C22,10u,C_0805,Review,25V X5R / check effective capacitance
+C23,4.7u,C_0603,Review,10V X5R / check effective capacitance
+C24,50p,C_0201_NoPaste,DNP,Unfitted during inhibited charging / TI 50pF
+C3,4.7u,C_0603,Review,X5R 10V / local module bypass
+D1,ESD401DPYR,DPY2,Review,TI bidirectional / verify dock clamp transient
+D2,PMEG2005EL-Q,SOD882,Review,Nexperia / pin 1 cathode / verify drop and reverse leakage
+J1,CELL+,Tab,PCB only,Protected pack / external NTC required for charge
+J2,CELL-,Tab,PCB only,Protected pack / external NTC required for charge
+J3,NTC,Tab,PCB only,Protected pack / external NTC required for charge
+L1,4.7uH,PowerL,Review,P15 DC-DC
+R1,0R,R_0402,Review,Reset link
+R2,4.7k,R_0402,Review,1% / validate edges at bus capacitance
+R3,4.7k,R_0402,Review,1% / validate edges at bus capacitance
+R4,47k,R_0402,Review,1% / validate edges at bus capacitance
+R5,24k,R_0402_NoPaste,DNP,1% candidate 4.2V / 100mA input ONLY
+R6,23.2k,R_0201_NoPaste,DNP,1% 12.93mA nominal / confirm timer margin
+R7,10k,R_0201,Review,Inhibit charge / remove before fitting R8
+R8,0R,R_0402_NoPaste,DNP,Enable only after validation
+TP1,SWDIO,Probe,PCB only,Contact / no paste
+TP2,SWDCLK,Probe,PCB only,Contact / no paste
+TP3,NRESET,Probe,PCB only,Contact / no paste
+TP4,VDD_NRF,Probe,PCB only,Contact / no paste
+TP5,GND,Dock,PCB only,Contact / no paste
+TP6,DOCK5,Dock,PCB only,Contact / no paste
+U1,AN54LV-P15,Raytac_AN54LV_P15,Review,Raytac v1.2 p6-11 and 36 / pad 46 ground critical
+U2,LSM6DSV16XTR,ST_LGA14,Review,ST mode 1 / four-wire SPI / INT1
+U3,BMM350,Bosch_WLCSP9,Review,Top view A1 lower left / ADSEL low
+U4,TPS7A20185PDBVR,DBV5,Review,1.85V always on
+U5,BQ25185DLHR,DLH10,Review,Hold charge off pending cell approval
+X1,32.768kHz,XTAL2012V,Review,Vertical long axis / configure internal load caps

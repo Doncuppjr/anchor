@@ -1,0 +1,1 @@
+(fp_lib_table (lib (name "Yacht")(type "KiCad")(uri "${KIPRJMOD}/Yacht.pretty")(options "")(descr "A5 draft")))
