@@ -1,0 +1,60 @@
+﻿Ref,Part or nominal,Pattern,State,Design note
+ANT1,2450AT07A0100001T,Johanson_07,Review,Johanson 5 x 3 mm exclusion / validate on device
+C1,2.2u,N54_C1,Review,Nordic QFAA 0.8 / retain matching and crystal specifications
+C10,100n,N54_C10,Review,Nordic QFAA 0.8 / retain matching and crystal specifications
+C11,0.3p,N54_C11,Review,Nordic QFAA 0.8 / retain matching and crystal specifications
+C12,10n,N54_C12,Review,Nordic QFAA 0.8 / retain matching and crystal specifications
+C13,3.9p,N54_C13,Review,Nordic QFAA 0.8 / retain matching and crystal specifications
+C14,100n,C_0201,Review,X7R 6.3V / U2.5
+C15,100n,C_0201,Review,X7R 6.3V / U2.8
+C16,100n,C_0201,Review,X7R 6.3V / U3.C1
+C17,100n,C_0201,Review,X7R 6.3V / U3.B3
+C18,2.2u,C_0402,Review,Taiyo Yuden MSASL105SB5225KFNA01 / low Z
+C19,2.2u,C_0603,Review,10V X5R / check effective capacitance
+C2,2.2u,N54_C2,Review,Nordic QFAA 0.8 / retain matching and crystal specifications
+C20,2.2u,C_0402,Review,10V X5R / check effective capacitance
+C21,4.7u,C_0805,Review,25V X5R / check effective capacitance
+C22,10u,C_0805,Review,25V X5R / check effective capacitance
+C23,4.7u,C_0603,Review,10V X5R / check effective capacitance
+C24,50p,C_0201,Review,C0G / ISET filter per TI
+C25,DNP,C_0201,DNP,Antenna input shunt
+C26,DNP,C_0201,DNP,Antenna output shunt
+C3,10u,N54_C3,Review,Nordic QFAA 0.8 / retain matching and crystal specifications
+C4,100n,N54_C4,Review,Nordic QFAA 0.8 / retain matching and crystal specifications
+C5,2.2n,N54_C5,Review,Nordic QFAA 0.8 / retain matching and crystal specifications
+C6,1.5p,N54_C6,Review,Nordic QFAA 0.8 / retain matching and crystal specifications
+C7,100n,N54_C7,Review,Nordic QFAA 0.8 / retain matching and crystal specifications
+C8,100n,N54_C8,Review,Nordic QFAA 0.8 / retain matching and crystal specifications
+C9,2p,N54_C9,Review,Nordic QFAA 0.8 / retain matching and crystal specifications
+D1,ESD401DPYR,DPY2,Review,TI bidirectional / verify dock clamp transient
+D2,PMEG2005EL-Q,SOD882,Review,Nexperia / pin 1 cathode / verify drop and reverse leakage
+FB1,120R@100MHz,N54_FB1,Review,Nordic QFAA 0.8 / retain matching and crystal specifications
+J1,CELL+,Tab,PCB only,Protected cell with thermistor
+J2,CELL-,Tab,PCB only,Protected cell with thermistor
+J3,NTC,Tab,PCB only,Protected cell with thermistor
+L1,4.7uH,N54_L1,Review,Nordic QFAA 0.8 / retain matching and crystal specifications
+L2,2.7nH,N54_L2,Review,Nordic QFAA 0.8 / retain matching and crystal specifications
+L3,3.5nH,N54_L3,Review,Nordic QFAA 0.8 / retain matching and crystal specifications
+L4,3.5nH,N54_L4,Review,Nordic QFAA 0.8 / retain matching and crystal specifications
+R1,1k,N54_R1,Review,Nordic QFAA 0.8 / retain matching and crystal specifications
+R2,4.7k,R_0402,Review,1% / validate edges at bus capacitance
+R3,4.7k,R_0402,Review,1% / validate edges at bus capacitance
+R4,47k,R_0402,Review,1% / validate edges at bus capacitance
+R5,24k,R_0402,DNP,1% candidate 4.2V / 100mA input ONLY
+R6,23.2k,R_0201,DNP,1% 12.93mA nominal / confirm timer margin
+R7,10k,R_0201,Review,Inhibit charge / remove before fitting R8
+R8,0R,R_0402,DNP,Enable only after validation
+R9,0R,RF_series,Review,0201 / tune on assembled product
+TP1,SWDIO,Probe,PCB only,Contact / no paste
+TP2,SWDCLK,Probe,PCB only,Contact / no paste
+TP3,NRESET,Probe,PCB only,Contact / no paste
+TP4,VDD_NRF,Probe,PCB only,Contact / no paste
+TP5,GND,Dock,PCB only,Contact / no paste
+TP6,DOCK5,Dock,PCB only,Contact / no paste
+U1,nRF54L15-QFAA,N54_U1,Review,Nordic QFAA 0.8 / retain matching and crystal specifications
+U2,LSM6DSV16XTR,ST_LGA14,Review,ST mode 1 / four-wire SPI / INT1
+U3,BMM350,Bosch_WLCSP9,Review,Top view A1 lower left / ADSEL low
+U4,TPS7A2018PDBVR,DBV5,Review,1.8V always on
+U5,BQ25185DLHR,DLH10,Review,Hold charge off pending cell approval
+X1,32.768kHz,N54_X1,Review,Nordic QFAA 0.8 / retain matching and crystal specifications
+X2,32MHz,N54_X2,Review,Nordic QFAA 0.8 / retain matching and crystal specifications

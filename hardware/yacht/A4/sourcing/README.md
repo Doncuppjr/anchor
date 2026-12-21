@@ -1,0 +1,8 @@
+# Five-board assembly request
+
+Quote five matching boards from the parent directory Gerbers-review.zip. Use the corresponding BOM and centroid pair in this folder. All counts in the vendor BOMs are per board. The consolidated file gives net five-board quantities without setup loss. JLC part numbers are candidate catalog matches, not inventory confirmations. Please list minimum buys, attrition, substitutions, X-ray and any tooling separately. No substitution without approval.
+
+- Single design, 23 × 21 mm, four-layer 0.8 mm FR-4, green mask, white legend, ENIG, lead-free. Through-vias only. Confirm actual stackup and 50 Ω RF line geometry with engineering before fabrication.
+- One-sided top SMT. 45 fitted components per board, 34 distinct lines, 225 placements total. DNP C25, C26, R5, R6 and R8. Do not apply paste on empty sites. J1–J3 and TP1–TP6 are copper pads. No header, battery, thermistor, enclosure, programming, fixture or shipping included in the board-only comparison.
+- Keep R7 populated. Charging is intentionally disabled. For pricing only, C24 uses a readily specified 51 pF ±1% alternate to the 50 pF design target. Engineering approval required before fitting. Verify effective capacitance, crystal loads and ESR, RF passives, exposed-pad stencil and orientation before assembly. Nordic and Johanson entries listed under generic JLC assembly codes require original manufacturer and package confirmation.
+- The schematic and placement package in the parent directory are authoritative for connectivity and geometry. Refer to the [engineering notes](../README.md) for commissioning constraints. No board has been validated on hardware.
