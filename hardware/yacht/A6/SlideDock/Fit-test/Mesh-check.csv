@@ -1,0 +1,21 @@
+File,Width mm,Depth mm,Height mm,Bodies,Watertight,Consistent winding,Volume mm3
+Parts/01-Tray.stl,25.0,25.0,8.35,1,True,True,857.62
+Parts/02-Lid.stl,25.0,25.0,0.6,1,True,True,350.25
+Options/Lid-plus-012.stl,25.0,25.0,0.6,1,True,True,345.3
+Parts/03-PCB.stl,23.6,23.6,2.35,1,True,True,447.48
+Parts/04-Radio.stl,10.0,12.5,1.7,1,True,True,212.5
+Parts/05-Cell-with-bedding.stl,22.0,14.5,3.9,1,True,True,1244.1
+Parts/07-Key-wide.stl,3.2,2.0,7.9,1,True,True,18.74
+Parts/08-Key-narrow.stl,2.45,2.0,7.9,1,True,True,14.23
+Parts/06-Dock.stl,24.7,19.4,9.1,1,True,True,3044.39
+Parts/09-Spacing-fork.stl,13.0,7.0,0.8,1,True,True,58.94
+Gauges/1-notch.stl,13.0,6.5,0.6,1,True,True,37.01
+Gauges/2-notch.stl,13.0,6.5,0.6,1,True,True,34.81
+Gauges/3-notch.stl,13.0,6.5,0.6,1,True,True,32.9
+Options/Dock-integral-keys.stl,24.7,19.4,9.1,1,True,True,3086.24
+00-Key-fit-test.stl,21.2,26.5,7.9,5,True,True,137.68
+01-Dock-and-jig.stl,24.7,31.0,9.1,4,True,True,3136.3
+02-Tracker.stl,55.0,60.5,8.35,5,True,True,3111.96
+03-Loose-lid-and-spares.stl,33.2,25.0,7.9,3,True,True,378.27
+Options/Lid-plus-022.stl,25.0,25.0,0.6,1,True,True,341.72
+04-Extra-loose-lid.stl,25.0,25.0,0.6,1,True,True,341.72
