@@ -1,0 +1,23 @@
+%TF.GenerationSoftware,KiCad,Pcbnew,10.0.9*%
+%TF.CreationDate,2026-12-24T09:17:30-07:00*%
+%TF.ProjectId,Yacht,59616368-742e-46b6-9963-61645f706362,A6.2*%
+%TF.SameCoordinates,Original*%
+%TF.FileFunction,Soldermask,Bot*%
+%TF.FilePolarity,Negative*%
+%FSLAX46Y46*%
+G04 Gerber Fmt 4.6, Leading zero omitted, Abs format (unit mm)*
+G04 Created by KiCad (PCBNEW 10.0.9) date 2026-12-24 09:17:30*
+%MOMM*%
+%LPD*%
+G01*
+G04 APERTURE LIST*
+%ADD10R,0.800000X5.000000*%
+G04 APERTURE END LIST*
+D10*
+%TO.C,TP5*%
+X100200000Y-120100000D03*
+%TD*%
+%TO.C,TP6*%
+X123800000Y-120100000D03*
+%TD*%
+M02*

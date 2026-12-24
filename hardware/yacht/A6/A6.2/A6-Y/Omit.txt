@@ -1,0 +1,2 @@
+Leave unpopulated on A6-Y
+C13, C24, R10, R11, R12, R13, R5, R6, R8, R9

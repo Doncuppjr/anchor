@@ -1,0 +1,2 @@
+Leave unpopulated on A6-A
+C13, C14, C15, C16, C17, C18, C21, C22, C23, C24, D1, D2, R2, R3, R4, R5, R6, R7, R8, U2, U3, U5

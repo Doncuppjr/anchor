@@ -1,16 +1,18 @@
-# A6.1 • Yacht and Anchor
+# A6 • Yacht and Anchor
 
 **Engineering review only. No prototypes have been built or tested.** Open Yacht.kicad_pro inside the desired assembly directory with KiCad 10. Each copy includes its own symbol and footprint libraries. Both have the same physical board. Keep copper and mask changes synchronized and repeat the layer comparison before ordering. The local review bundle includes the vendor model and fit studies. For GitHub copies obtain the model directly from Holyiot and place 26001-A.step beside the PCB for 3D viewing.
 
 ## Prototype and manufacturing files
 
-**Edge3 is the latest mechanical concept. A6.1 is the latest routed PCB.** The PCB still has top contacts. Neither CAM set implements the proposed side plating. Do not submit them as an Edge3 order.
+**[A6.2 is the latest routed side-contact study](A6.2/README.md).** Use the [plating drawing](A6.2/Edge-DFM.svg) with the [Yacht plots](A6.2/A6-Y/CAM-review/) or [Anchor plots](A6.2/A6-A/CAM-review/). Vendor approval and physical tests are pending.
+
+The original A6-Y and A6-A directories and the electrical details below document the earlier A6.1 top-pad design. Keep those files separate from A6.2.
 
 ![Edge3 case and dock](Edge3/Edge.png)
 
 - [Edge3 print instructions](Edge3/README.md) ? [Six-part print kit](Edge3/Print-kit.stl) ? [Assembly STEP](Edge3/Assembly-relaxed.step) ? [Selective plating inquiry drawing](Edge3/Edge-DFM.svg)
-- [Yacht CAM review](A6-Y/CAM-review/) ? [BOM](A6-Y/A6-Y-BOM.csv) ? [Placement](A6-Y/A6-Y-Placement-review.csv) ? [Omissions](A6-Y/Omit.txt)
-- [Anchor CAM review](A6-A/CAM-review/) ? [BOM](A6-A/A6-A-BOM.csv) ? [Placement](A6-A/A6-A-Placement-review.csv) ? [Omissions](A6-A/Omit.txt)
+- [A6.1 Yacht CAM review](A6-Y/CAM-review/) ? [BOM](A6-Y/A6-Y-BOM.csv) ? [Placement](A6-Y/A6-Y-Placement-review.csv) ? [Omissions](A6-Y/Omit.txt)
+- [A6.1 Anchor CAM review](A6-A/CAM-review/) ? [BOM](A6-A/A6-A-BOM.csv) ? [Placement](A6-A/A6-A-Placement-review.csv) ? [Omissions](A6-A/Omit.txt)
 
 Each CAM folder contains the original A6.1 Gerber layers, job file and drill data. Keep the variant-specific paste file with its own assembly list. These are review plots only. Confirm the edge process, revise the board, rerun checks and regenerate plots before ordering an edge-charging board.
 

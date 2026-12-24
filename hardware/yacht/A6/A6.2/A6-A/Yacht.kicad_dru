@@ -1,0 +1,4 @@
+(version 1)
+(rule "Plated contact pads only"
+ (condition "A.Type == 'Pad' && (A.Reference == 'TP5' || A.Reference == 'TP6')")
+ (constraint edge_clearance (min -0.41mm)))
