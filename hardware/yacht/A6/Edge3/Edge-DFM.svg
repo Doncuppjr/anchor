@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="700" viewBox="0 0 960 700">
+<rect width="960" height="700" fill="white"/>
+<g font-family="Arial" font-size="19" fill="#183546">
+<text x="40" y="46" font-size="28">Yacht A6-Y / selective side plating / DFM inquiry only</text>
+<text x="40" y="84">Component view, antenna up. Dimensions in mm from upper left. Not fabrication data.</text>
+<path d="M100 135h128v60h216v-60h128v472H100Z" fill="#e0eeef" stroke="#183546" stroke-width="2"/>
+<path d="M100 487v100" stroke="#177a89" stroke-width="10"/>
+<path d="M572 487v100" stroke="#c25320" stroke-width="10"/>
+<text x="251" y="168">Antenna notch</text>
+<text x="132" y="260">23.60 x 23.60 x 0.80 FR-4, four layers</text>
+<text x="132" y="300">Two isolated plated vertical faces only</text>
+<text x="132" y="340">No wrap around rear corners</text>
+<text x="132" y="380">Keep tabs and routing burrs off lands</text>
+<text x="124" y="545" fill="#177a89">GND</text><text x="400" y="545" fill="#c25320">DOCK INPUT</text>
+<path d="M580 487H640 M580 587H640 M580 607H640" stroke="#183546"/>
+<text x="650" y="492">y = 17.60 both sides</text><text x="650" y="545">5.00 plated length</text>
+<text x="650" y="584">y = 22.60</text><text x="650" y="613">y = 23.60 rear edge</text>
+<text x="40" y="665">Request finish, wrap width, plane clearances, registration, tab positions and separate setup price.</text>
+</g></svg>
