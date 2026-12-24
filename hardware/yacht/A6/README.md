@@ -2,6 +2,31 @@
 
 **Engineering review only. No prototypes have been built or tested.** Open Yacht.kicad_pro inside the desired assembly directory with KiCad 10. Each copy includes its own symbol and footprint libraries. Both have the same physical board. Keep copper and mask changes synchronized and repeat the layer comparison before ordering. The local review bundle includes the vendor model and fit studies. For GitHub copies obtain the model directly from Holyiot and place 26001-A.step beside the PCB for 3D viewing.
 
+## Prototype and manufacturing files
+
+**Edge3 is the latest mechanical concept. A6.1 is the latest routed PCB.** The PCB still has top contacts. Neither CAM set implements the proposed side plating. Do not submit them as an Edge3 order.
+
+![Edge3 case and dock](Edge3/Edge.png)
+
+- [Edge3 print instructions](Edge3/README.md) ? [Six-part print kit](Edge3/Print-kit.stl) ? [Assembly STEP](Edge3/Assembly-relaxed.step) ? [Selective plating inquiry drawing](Edge3/Edge-DFM.svg)
+- [Yacht CAM review](A6-Y/CAM-review/) ? [BOM](A6-Y/A6-Y-BOM.csv) ? [Placement](A6-Y/A6-Y-Placement-review.csv) ? [Omissions](A6-Y/Omit.txt)
+- [Anchor CAM review](A6-A/CAM-review/) ? [BOM](A6-A/A6-A-BOM.csv) ? [Placement](A6-A/A6-A-Placement-review.csv) ? [Omissions](A6-A/Omit.txt)
+
+Each CAM folder contains the original A6.1 Gerber layers, job file and drill data. Keep the variant-specific paste file with its own assembly list. These are review plots only. Confirm the edge process, revise the board, rerun checks and regenerate plots before ordering an edge-charging board.
+
+### Rebuilding mechanical models
+
+Use Python with cadquery-ocp, sexpdata, numpy and trimesh. Run from this directory with assertions enabled. Outputs go to build folders in the current working directory.
+
+- Run `python Edge3/make_edge3.py` for the Edge3 fit model and mesh checks in `edge3-build`. It reads the included Yacht PCB and uses a simplified radio envelope.
+- Run `python make_assemblies.py /path/to/26001-A.step` with the Holyiot file for the A6.1 Anchor board, Yacht tracker and docked tracker STEP assemblies in `a61-build`. The vendor geometry stays local.
+
+### Earlier fit studies
+
+[Initial pinch](Pinch-test/README.md) ? [Keyed pinch](Pinch-v2/README.md) ? [Original slide dock fit plates](SlideDock/Fit-test/README.md). Keep the matching tracker and dock together for each trial.
+
+## A6.1 top-pad dock
+
 ![Slide dock](SlideDock/Dock.png)
 
 [Dock design and fit-test instructions](SlideDock/README.md) · [Dock CAD](SlideDock/Dock.step)
