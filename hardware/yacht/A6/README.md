@@ -1,6 +1,10 @@
-# A6 • Yacht and Anchor
+# A6.1 • Yacht and Anchor
 
 **Engineering review only. No prototypes have been built or tested.** Open Yacht.kicad_pro inside the desired assembly directory with KiCad 10. Each copy includes its own symbol and footprint libraries. Both have the same physical board. Keep copper and mask changes synchronized and repeat the layer comparison before ordering. The local review bundle includes the vendor model and fit studies. For GitHub copies obtain the model directly from Holyiot and place 26001-A.step beside the PCB for 3D viewing.
+
+![Slide dock](SlideDock/Dock.png)
+
+[Dock design and fit-test instructions](SlideDock/README.md) · [Dock CAD](SlideDock/Dock.step)
 
 ![A6 carrier comparison](A6.png)
 
@@ -33,7 +37,7 @@ EN is a firmware input. It does not disconnect power. Use 3.3 V logic only. Omit
 
 ## A6-Y tracker
 
-Leave R9–R13 open. Do not attach the radio harness. Fit U2 LSM6DSV16X, U3 BMM350, the sensor passives and U5 BQ25185. SPI MOSI/MISO/CS/SCK use P1.05/06/07/08 with INT1 P1.13. SDA/SCL/IRQ use P1.10/11/12. J1/J2/J3 are cell positive, negative and thermistor. TP5/TP6 are ground and dock input. TP1–4 are SWDIO, SWDCLK, reset and VDD reference on both builds.
+Leave R9–R13 open. Do not attach the radio harness. Fit U2 LSM6DSV16X, U3 BMM350, the sensor passives and U5 BQ25185. SPI MOSI/MISO/CS/SCK use P1.05/06/07/08 with INT1 P1.13. SDA/SCL/IRQ use P1.10/11/12. J1/J2/J3 are cell positive, negative and thermistor. TP5/TP6 are the left ground and right dock input sliding pads. TP1–4 are SWDIO, SWDCLK, reset and VDD reference on both builds.
 
 Charging is intentionally inhibited by R7. Keep R5, R6, R8 and C24 unpopulated. Start with a battery simulator. Verify rail startup, ripple, sensor supply and current, heading drift and RF behavior. Validate protected cell, thermistor, charge programming, safety timer and fault behavior before enabling charging. The 65 mAh LP351420 pack, insulator, case and Anchor harness are separate mechanical items outside the SMT BOMs.
 
