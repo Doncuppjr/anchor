@@ -88,7 +88,7 @@ def plate(name,layout):
 board=cut(box(.2,0,5.3,23.6,23.6,.8),box(6.6,-1,5,10.8,4,2))
 for x in (19.6,20.9):board=drill(board,x,6.3,5,.8,2)
 board=cut(board,box(19.6,5.5,5,1.3,1.6,2))
-pcb=loads((Path(__file__).resolve().parents[1]/'A6-Y/Yacht.kicad_pcb').read_text(encoding='utf8'))
+pcb=loads((Path(__file__).resolve().parents[1]/'A6.2/A6-Y/Yacht.kicad_pcb').read_text(encoding='utf8'))
 for f in many(pcb,'footprint'):
  k=g(f,'property')[2]
  if not k.startswith('U') or k=='U1':continue

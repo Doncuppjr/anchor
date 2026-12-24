@@ -6,6 +6,8 @@
 
 **[A6.2 is the latest routed side-contact study](A6.2/README.md).** Use the [plating drawing](A6.2/Edge-DFM.svg) with the [Yacht plots](A6.2/A6-Y/CAM-review/) or [Anchor plots](A6.2/A6-A/CAM-review/). Vendor approval and physical tests are pending.
 
+[Current clearance drawing](A6.2/Clearances.svg) · [Current PCB](A6.2/A6.2-top.png) · [Case and dock](Edge3/README.md)
+
 The original A6-Y and A6-A directories and the electrical details below document the earlier A6.1 top-pad design. Keep those files separate from A6.2.
 
 ![Edge3 case and dock](Edge3/Edge.png)

@@ -2,6 +2,18 @@
 
 **For feasibility and price review only. Charging remains inhibited.** This revision supersedes A6.1 for the side-contact study. Select the complete A6-Y folder for Yacht or A6-A for Anchor. Use KiCad 10 with the included project, libraries and custom rule file. The optional Holyiot 26001-A STEP is supplied separately by the module vendor.
 
+## Mechanical fit and board views
+
+![Edge3 clearances, mm](Clearances.png)
+
+[Zoomable clearance drawing](Clearances.svg) · [Edge3 assembly STEP](../Edge3/Assembly-relaxed.step) · [Printable parts](../Edge3/README.md)
+
+![Tracker tray, board and dock](../Edge3/Edge.png)
+
+The fit study uses simplified envelopes. The 5.50 mm dimension is a physical gap from the notch to the cell, not a verified RF minimum. The case measures 25.20 mm square before printing tolerances. Board retention and contact force require physical checks.
+
+### A6-Y bare PCB, component side
+
 ![Bare PCB top view from KiCad](A6.2-top.png)
 
 [Selective plating drawing](Edge-DFM.svg) · [Yacht schematic](A6-Y/A6-Y.pdf) · [Anchor schematic](A6-A/A6-A.pdf)
